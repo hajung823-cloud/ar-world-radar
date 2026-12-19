@@ -1,0 +1,2480 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04121c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>AR 월드 레이더 — 아투와 함께하는 실제 지도 AR 게임</title>
+<style>
+:root{
+  --cyan:#5fe8ff; --lime:#b6ff3c; --amber:#ffc65c; --pink:#ff5bd0; --red:#ff6b5e;
+  --panel: rgba(6,18,30,.74); --panel-b: rgba(120,225,255,.28);
+  --txt:#e8f7ff; --muted:#8fb4c7;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03080e;color:var(--txt);
+  font-family:"Noto Sans CJK KR","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,-apple-system,sans-serif;
+  user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
+button{font-family:inherit;color:inherit;cursor:pointer}
+.hidden{display:none !important}
+
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .5s ease;z-index:0;background:#000}
+#cam.live{opacity:1}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1}
+#vignette{position:fixed;inset:0;z-index:2;pointer-events:none;background:radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(0,8,16,.5) 100%)}
+
+/* ================= HUD ================= */
+#ui{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;
+  padding:calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left))}
+#uiTop{width:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:6px}
+#topRow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#brand{display:flex;align-items:center;gap:8px;min-width:0}
+#brand .logo{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;letter-spacing:.5px;color:#04121c;background:linear-gradient(135deg,var(--cyan),var(--lime));box-shadow:0 0 18px rgba(95,232,255,.45);flex:none}
+#brand b{display:block;font-size:13px;letter-spacing:1.2px;white-space:nowrap}
+#brand small{display:block;font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#modeSwitch{display:flex;background:var(--panel);border:1px solid var(--panel-b);border-radius:12px;padding:3px;gap:2px;pointer-events:auto;backdrop-filter:blur(8px);flex:none}
+.seg{border:0;background:transparent;color:var(--muted);font-size:11.5px;font-weight:700;padding:7px 10px;border-radius:9px;white-space:nowrap}
+.seg.active{background:linear-gradient(135deg,rgba(95,232,255,.95),rgba(130,255,205,.92));color:#04121c;box-shadow:0 0 14px rgba(95,232,255,.35)}
+#statRow{display:flex;gap:6px;align-items:stretch}
+.stat{background:var(--panel);border:1px solid var(--panel-b);border-radius:12px;padding:5px 10px;backdrop-filter:blur(8px);display:flex;align-items:center;gap:8px}
+.stat small{font-size:9px;color:var(--muted);letter-spacing:1px;display:block}
+.stat b{font-size:15px;font-variant-numeric:tabular-nums;line-height:1.15}
+.stat.lv{flex:1}
+.stat.lv>span{font-weight:800;font-size:13px;color:var(--lime);min-width:40px}
+.xpbar{flex:1;height:7px;border-radius:99px;background:rgba(120,220,255,.14);overflow:hidden}
+.xpbar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--cyan),var(--lime));border-radius:99px;transition:width .35s ease}
+.stat.score b{color:var(--cyan)}
+.stat.dex{cursor:pointer}
+#compassWrap{display:flex;justify-content:center}
+#compass{width:min(330px,72vw);height:28px;display:block;border-radius:9px;background:rgba(5,16,27,.62);border:1px solid rgba(120,225,255,.2)}
+#chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{background:rgba(5,16,27,.62);border:1px solid rgba(120,225,255,.18);border-radius:8px;padding:3px 7px;font-size:9.5px;color:#bfe6f5;white-space:nowrap}
+.chip.warn{color:#ffd27a;border-color:rgba(255,200,100,.4)}
+.chip.ok{color:#a8ffcf;border-color:rgba(130,255,190,.35)}
+
+#uiMid{flex:1;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding-top:8px;min-height:0}
+#uiLeft{display:flex;flex-direction:column;gap:18px;align-items:flex-start}
+#radarWrap{position:relative;width:120px;height:120px;border-radius:50%;box-shadow:0 8px 24px rgba(0,0,0,.45), 0 0 0 1px rgba(120,225,255,.25);background:rgba(4,14,24,.6)}
+#radar{width:120px;height:120px;display:block;border-radius:50%}
+#radarLabel{position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);font-size:9px;padding:1px 8px;border-radius:99px;background:rgba(5,16,27,.92);border:1px solid rgba(120,225,255,.3);white-space:nowrap;color:#bfe6f5}
+#missionCard{max-width:196px;background:var(--panel);border:1px solid var(--panel-b);border-left:3px solid var(--amber);border-radius:10px;padding:7px 9px;backdrop-filter:blur(8px);font-size:11px;line-height:1.35;display:none}
+#missionCard.on{display:block;animation:pulseGlow 2s infinite}
+#missionCard b{color:var(--amber);font-size:11px;display:block}
+#missionCard span{display:block;color:#cfe9f5;font-size:10.5px}
+@keyframes pulseGlow{0%,100%{box-shadow:0 0 0 rgba(255,198,92,0)}50%{box-shadow:0 0 14px rgba(255,198,92,.35)}}
+
+#uiRight{display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+.act{pointer-events:auto;position:relative;width:66px;min-height:66px;border-radius:18px;border:1px solid rgba(120,225,255,.4);
+  background:linear-gradient(160deg,rgba(10,32,50,.88),rgba(5,16,27,.88));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  padding:6px 2px;box-shadow:0 6px 18px rgba(0,0,0,.4);backdrop-filter:blur(8px);transition:transform .08s}
+.act:active{transform:scale(.94)}
+.act .ic{font-size:19px;line-height:1;color:var(--cyan);text-shadow:0 0 10px rgba(95,232,255,.8);font-weight:900}
+.act .tl{font-size:9.5px;font-weight:700;line-height:1.15;text-align:center;color:#dff5ff}
+.act i{position:absolute;inset:0;border-radius:18px;background:rgba(2,8,14,.66);display:none;align-items:center;justify-content:center;font-style:normal;font-weight:800;font-size:14px;color:#9fe8ff;pointer-events:none}
+.act.cooling i{display:flex}
+.act.pulse{border-color:rgba(182,255,60,.45)}
+.act.pulse .ic{color:var(--lime);text-shadow:0 0 10px rgba(182,255,60,.8)}
+.act.small{width:58px;min-height:50px}
+.act.small .ic{font-size:15px}
+.act.small .tl{font-size:9px}
+
+#uiBottom{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+#joyBase{pointer-events:auto;position:relative;width:118px;height:118px;border-radius:50%;flex:none;touch-action:none;
+  background:radial-gradient(circle at 50% 50%, rgba(95,232,255,.10), rgba(5,16,27,.55) 70%);
+  border:1px solid rgba(120,225,255,.35);box-shadow:inset 0 0 24px rgba(95,232,255,.12)}
+#joyBase::before{content:"";position:absolute;left:50%;top:50%;width:70px;height:1px;background:rgba(120,225,255,.22);transform:translate(-50%,-50%)}
+#joyBase::after{content:"";position:absolute;left:50%;top:50%;height:70px;width:1px;background:rgba(120,225,255,.22);transform:translate(-50%,-50%)}
+#joyKnob{position:absolute;left:50%;top:50%;width:50px;height:50px;border-radius:50%;transform:translate(-50%,-50%);
+  background:radial-gradient(circle at 35% 30%, #b9f6ff, #2aa7c9 60%, #0c4c66);
+  box-shadow:0 4px 14px rgba(0,0,0,.5), 0 0 18px rgba(95,232,255,.45);pointer-events:none}
+#simHint{font-size:9.5px;color:var(--muted);text-align:right;line-height:1.5;text-shadow:0 1px 3px #000;padding-bottom:4px}
+body[data-mode="camera"] #joyBase{display:none}
+
+/* ================= Dialog ================= */
+#dialog{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));width:min(94vw,430px);z-index:25;
+  background:rgba(6,18,30,.95);border:1px solid rgba(120,225,255,.4);border-radius:16px;padding:12px 14px 13px;
+  box-shadow:0 14px 40px rgba(0,0,0,.55);backdrop-filter:blur(10px);pointer-events:auto;animation:toastIn .18s ease}
+.dlg-head{display:flex;align-items:center;gap:9px}
+#dlgAvatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:14px;color:#04121c;background:linear-gradient(135deg,var(--cyan),var(--lime));flex:none}
+.dlg-head b{font-size:13px;display:block}
+.dlg-head small{font-size:10px;color:var(--muted);display:block}
+#dlgClose{margin-left:auto;background:rgba(120,225,255,.1);border:1px solid rgba(120,225,255,.25);border-radius:9px;width:30px;height:30px;font-size:13px;line-height:1}
+#dlgLine{margin:9px 0 8px;font-size:12.5px;line-height:1.5;color:#dff3ff}
+#dlgMission{background:rgba(255,198,92,.08);border:1px solid rgba(255,198,92,.35);border-radius:11px;padding:8px 10px;margin-bottom:9px}
+#dlgMTitle{font-size:12px;font-weight:800;color:var(--amber)}
+#dlgMDesc{font-size:11px;color:#d5e8f2;line-height:1.45;margin-top:2px}
+#dlgMReward{font-size:10px;color:var(--lime);margin-top:3px}
+.dlg-btns{display:flex;gap:8px;justify-content:flex-end}
+.btn{border:1px solid rgba(120,225,255,.35);background:rgba(120,225,255,.08);color:#d8f4ff;font-size:12px;font-weight:700;padding:8px 14px;border-radius:10px}
+.btn.primary{background:linear-gradient(135deg,var(--cyan),#7dffcf);color:#04121c;border:0;box-shadow:0 0 16px rgba(95,232,255,.35)}
+.btn.ghost{background:rgba(6,18,30,.6);color:#cfe9f5}
+.btn.big{font-size:14px;padding:13px 18px;border-radius:13px}
+.btn:active{transform:scale(.97)}
+
+/* ================= Codex modal ================= */
+#codexModal{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(1,6,12,.72);backdrop-filter:blur(4px);padding:14px}
+.modal-card{width:min(96vw,470px);max-height:88vh;overflow:auto;background:rgba(6,18,30,.97);border:1px solid rgba(120,225,255,.4);border-radius:18px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.modal-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.modal-head b{font-size:15px}
+#codexCount{font-size:11px;color:var(--lime);background:rgba(182,255,60,.12);border:1px solid rgba(182,255,60,.3);padding:1px 8px;border-radius:99px}
+#codexClose{margin-left:auto;background:rgba(120,225,255,.1);border:1px solid rgba(120,225,255,.25);border-radius:9px;width:30px;height:30px;font-size:13px}
+#codexGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cdx{border:1px solid rgba(120,225,255,.22);border-radius:12px;padding:8px;display:flex;gap:8px;background:rgba(10,28,44,.6)}
+.cdx.locked{opacity:.38;filter:grayscale(.7)}
+.cdx .ic{width:34px;height:34px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;color:#04121c;background:linear-gradient(135deg,var(--cyan),var(--lime))}
+.cdx b{font-size:11.5px;display:block}
+.cdx em{font-style:normal;font-size:9px;color:var(--muted);display:block}
+.cdx small{font-size:9.5px;color:#b7d6e5;line-height:1.35;display:block;margin-top:2px}
+.cdx .cnt{margin-left:auto;font-size:9.5px;color:var(--lime);white-space:nowrap}
+.modal-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px;font-size:9.5px;color:var(--muted)}
+#btnReset{background:rgba(255,107,94,.1);border:1px solid rgba(255,107,94,.4);color:#ffb3aa;font-size:10px;padding:5px 9px;border-radius:8px;white-space:nowrap}
+
+/* ================= Start overlay ================= */
+#startOverlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;
+  background:radial-gradient(ellipse at 50% 0%, rgba(30,90,150,.55), rgba(3,10,18,.92) 60%, rgba(2,6,12,.97));backdrop-filter:blur(3px);overflow:auto}
+.start-card{width:min(94vw,450px);background:rgba(6,18,30,.86);border:1px solid rgba(120,225,255,.35);border-radius:20px;padding:18px 18px 15px;box-shadow:0 24px 70px rgba(0,0,0,.6)}
+.start-badge{display:inline-block;font-size:9.5px;letter-spacing:2.5px;color:#04121c;font-weight:900;background:linear-gradient(135deg,var(--cyan),var(--lime));padding:3px 9px;border-radius:99px}
+.start-card h1{margin:9px 0 4px;font-size:26px;letter-spacing:.5px;background:linear-gradient(120deg,#e9fbff,#7df3ff 50%,#c6ff6a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.start-card .sub{margin:0 0 11px;font-size:12px;line-height:1.5;color:#bfe0ee}
+.feat{list-style:none;padding:0;margin:0 0 13px;display:flex;flex-direction:column;gap:6px}
+.feat li{font-size:11px;line-height:1.45;color:#c6e2ee;padding-left:12px;position:relative}
+.feat li::before{content:"";position:absolute;left:0;top:6px;width:5px;height:5px;border-radius:50%;background:var(--cyan);box-shadow:0 0 6px var(--cyan)}
+.feat b{color:#eaffff}
+.start-btns{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.tiny{font-size:9.5px;line-height:1.5;color:var(--muted);margin:0}
+.tiny code{color:var(--lime);background:rgba(182,255,60,.08);padding:1px 4px;border-radius:4px}
+
+/* ================= Toasts ================= */
+#toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(136px + env(safe-area-inset-bottom));z-index:35;display:flex;flex-direction:column-reverse;gap:5px;align-items:center;pointer-events:none;width:min(94vw,430px)}
+body.has-dialog #toasts{bottom:calc(var(--toast-b, 220px) + env(safe-area-inset-bottom))}
+.toast{background:rgba(6,20,33,.93);border:1px solid rgba(120,225,255,.4);border-left:3px solid var(--cyan);border-radius:10px;padding:7px 11px;font-size:11.5px;line-height:1.35;color:#e6f8ff;box-shadow:0 8px 22px rgba(0,0,0,.45);animation:toastIn .22s ease;max-width:100%;text-align:center;transition:opacity .3s, transform .3s}
+.toast.ok{border-left-color:var(--lime)}
+.toast.warn{border-left-color:var(--amber)}
+.toast.out{opacity:0;transform:translateY(6px)}
+@keyframes toastIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+
+@media (max-height:640px){
+  #uiMid{padding-top:2px}
+  #radarWrap,#radar{width:104px;height:104px}
+  .act{width:58px;min-height:58px}
+  .act.small{width:52px;min-height:44px}
+  #joyBase{width:100px;height:100px}
+  .start-card{padding:13px}
+  .start-card h1{font-size:22px}
+}
+</style>
+</head>
+<body data-mode="sim">
+<video id="cam" playsinline autoplay muted></video>
+<canvas id="scene"></canvas>
+<div id="vignette"></div>
+
+<div id="ui">
+  <div id="uiTop">
+    <div id="topRow">
+      <div id="brand">
+        <div class="logo">AR</div>
+        <div><b>AR WORLD RADAR</b><small>아투와 함께하는 지도 AR 게임</small></div>
+      </div>
+      <div id="modeSwitch">
+        <button class="seg" id="mbtnCam">카메라 AR</button>
+        <button class="seg active" id="mbtnSim">시뮬레이션</button>
+      </div>
+    </div>
+    <div id="statRow">
+      <div class="stat lv"><span id="stLevel">Lv.1</span><div class="xpbar"><i id="xpFill"></i></div></div>
+      <div class="stat score"><div><small>SCORE</small><b id="stScore">0</b></div></div>
+      <div class="stat dex" id="statDex"><div><small>도감</small><b id="stDex">0/10</b></div></div>
+    </div>
+    <div id="compassWrap"><canvas id="compass"></canvas></div>
+    <div id="chips">
+      <span class="chip" id="chipGps">GPS 대기</span>
+      <span class="chip" id="chipHeading">방위 --</span>
+      <span class="chip" id="chipMap">지도 준비 중</span>
+    </div>
+  </div>
+
+  <div id="uiMid">
+    <div id="uiLeft">
+      <div id="radarWrap">
+        <canvas id="radar"></canvas>
+        <div id="radarLabel">미니 레이더 · 130m</div>
+      </div>
+      <div id="missionCard"><b id="mcTitle"></b><span id="mcDesc"></span></div>
+    </div>
+    <div id="uiRight">
+      <button class="act" id="btnScan"><span class="ic">◎</span><span class="tl">드론 레이더<br>스캔</span><i id="scanCd"></i></button>
+      <button class="act pulse" id="btnPulse"><span class="ic">≋</span><span class="tl">98dB<br>어그로 펄스</span><i id="pulseCd"></i></button>
+      <button class="act small" id="btnCodex"><span class="ic">▤</span><span class="tl">수집 도감</span></button>
+    </div>
+  </div>
+
+  <div id="uiBottom">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <div id="simHint">드래그: 시야 회전 · 조이스틱/WASD: 이동<br>대상 터치: 스캔 · 미니 레이더는 좌측 상단</div>
+  </div>
+</div>
+
+<div id="dialog" class="hidden">
+  <div class="dlg-head">
+    <span id="dlgAvatar">민</span>
+    <div><b id="dlgName"></b><small>거리의 주민 · AR 시민</small></div>
+    <button id="dlgClose">✕</button>
+  </div>
+  <p id="dlgLine"></p>
+  <div id="dlgMission" class="hidden">
+    <div id="dlgMTitle"></div>
+    <div id="dlgMDesc"></div>
+    <div id="dlgMReward"></div>
+  </div>
+  <div class="dlg-btns">
+    <button id="dlgAccept" class="btn primary">미션 수락</button>
+  </div>
+</div>
+
+<div id="codexModal" class="hidden">
+  <div class="modal-card">
+    <div class="modal-head"><b>수집 도감</b><span id="codexCount">0/10</span><button id="codexClose">✕</button></div>
+    <div id="codexGrid"></div>
+    <div class="modal-foot"><span>진행 상황은 이 기기의 localStorage에 자동 저장됩니다.</span><button id="btnReset">기록 초기화</button></div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<div id="startOverlay">
+  <div class="start-card">
+    <div class="start-badge">AR · MAP · DRONE</div>
+    <h1>AR 월드 레이더</h1>
+    <p class="sub">실제 카메라 · 실제 지도 · 실제 하늘 위에<br>자동차, NPC, 아투가 함께 뛰노는 지도 기반 AR 게임</p>
+    <ul class="feat">
+      <li><b>실제 카메라 AR</b> — 폰 카메라로 비추는 세상 위에 도로·자동차·NPC·드론이 겹쳐 보여</li>
+      <li><b>실제 지도</b> — OpenStreetMap(Overpass)에서 반경 300m 실제 도로를 받아와 자동차가 실제로 주행</li>
+      <li><b>자이로·GPS</b> — 고개를 돌리거나 하늘로 들면 그 방향의 드론·게이트가 정확한 위치에 나타나</li>
+      <li><b>시뮬레이션</b> — 실내·PC에서도 드래그 회전 + 조이스틱 이동으로 그대로 체험 가능</li>
+    </ul>
+    <div class="start-btns">
+      <button id="btnStartCam" class="btn primary big">카메라 AR로 시작</button>
+      <button id="btnStartSim" class="btn ghost big">시뮬레이션 모드로 둘러보기</button>
+    </div>
+    <p class="tiny">카메라·GPS·자이로는 HTTPS(또는 localhost)에서만 열려. PC에서 <code>python run_ar_server.py</code>를 실행하고 같은 와이파이의 갤럭시로 접속하면 바로 카메라 AR을 켤 수 있어. (실패해도 시뮬레이션으로 자동 전환)</p>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+/* =====================================================================
+   AR WORLD RADAR — single-file AR map game
+   Pure HTML5 / CSS3 / Vanilla JS + Canvas 2.5D perspective engine
+   ===================================================================== */
+
+// ---------------- utils ----------------
+const $ = (id) => document.getElementById(id);
+const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (arr) => arr[(Math.random() * arr.length) | 0];
+const rad = (d) => d * DEG;
+const norm360 = (d) => { d %= 360; return d < 0 ? d + 360 : d; };
+const normDeg = (d) => { d %= 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; };
+const hypot = Math.hypot;
+const fmtM = (m) => m < 1000 ? Math.round(m) + 'm' : (m / 1000).toFixed(1) + 'km';
+const CARD = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
+const cardinal = (deg) => CARD[Math.round(norm360(deg) / 45) % 8];
+function hashStr(s){ let h = 2166136261; for(let i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function hash1(n){ const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function rrPath(c, x, y, w, h, r){
+  r = Math.min(r, w / 2, h / 2);
+  c.beginPath();
+  c.moveTo(x + r, y); c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
+  c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
+  c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y); c.closePath();
+}
+function shade(hex, f){
+  if(hex.startsWith('rgb')) return hex;
+  const n = parseInt(hex.slice(1), 16); let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  if (f >= 0) { r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f; }
+  else { const k = 1 + f; r *= k; g *= k; b *= k; }
+  return `rgb(${r | 0},${g | 0},${b | 0})`;
+}
+
+// ---------------- DOM & canvas ----------------
+const videoEl = $('cam');
+const canvas = $('scene');
+const ctx = canvas.getContext('2d');
+const radarCanvas = $('radar');
+const radarCtx = radarCanvas.getContext('2d');
+const compassCanvas = $('compass');
+const compassCtx = compassCanvas.getContext('2d');
+const radarWrap = $('radarWrap');
+
+let W = 0, H = 0, DPR = 1, FOCAL = 523, CX = 195, CY = 422;
+const NEAR = 0.85;
+
+function resize(){
+  W = Math.max(280, window.innerWidth);
+  H = Math.max(320, window.innerHeight);
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  FOCAL = 0.62 * Math.max(W, H);
+  CX = W / 2; CY = H / 2;
+  const rs = radarWrap.clientWidth || 138;
+  radarCanvas.width = Math.round(rs * 2); radarCanvas.height = Math.round(rs * 2);
+  const cw = compassCanvas.clientWidth || 300;
+  compassCanvas.width = Math.round(cw * 2); compassCanvas.height = 56;
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+// ---------------- constants / definitions ----------------
+const DEFAULT_LAT = 37.5665, DEFAULT_LON = 126.9780; // 서울시청 (시뮬레이션 기본 좌표)
+const SAVE_KEY = 'arWorldRadar.v2';
+const CAR_MAG = 1.45, NPC_MAG = 1.22, DRONE_MAG = 3.0;
+
+const CAR_TYPES = {
+  sedan: { name: '승용차', char: '승', len: 4.5, width: 1.82, height: 1.45, speed: [9, 12.5], weight: 5 },
+  suv:   { name: 'SUV',   char: 'S', len: 4.75, width: 1.95, height: 1.80, speed: [8, 11], weight: 3.2 },
+  truck: { name: '화물 트럭', char: '트', len: 6.6, width: 2.35, height: 2.90, speed: [5.5, 8], weight: 1.6 },
+  sport: { name: '스포츠카', char: '스', len: 4.35, width: 1.95, height: 1.12, speed: [13, 17.5], weight: 1.3 },
+};
+const CAR_COLORS = ['#e8edf2', '#c9d1d9', '#2f3b4c', '#1c2430', '#d94b3d', '#2e7fd6', '#e7b53c', '#4fae7a', '#8c5ad6', '#f4f6f8'];
+
+const CODEX = {
+  car_sedan: { name: '승용차', tag: '차량', char: '승', desc: '실제 도로를 달리는 승용차. 스캔하면 도로와 속도가 기록된다.' },
+  car_suv:   { name: 'SUV', tag: '차량', char: 'S', desc: '덩치 큰 SUV. 승용차보다 조금 느리게 도로를 누빈다.' },
+  car_truck: { name: '화물 트럭', tag: '차량', char: '트', desc: '짐을 가득 실은 화물 트럭. 도로 위의 큰 그림자.' },
+  car_sport: { name: '스포츠카', tag: '차량', char: '스', desc: '낮고 빠른 스포츠카. 도로 위를 가장 빠르게 달린다.' },
+  npc:       { name: '거리의 NPC', tag: '사람', char: '인', desc: '인도와 광장을 걷는 입체 애니메이션 NPC. 터치하면 대화와 미션을 준다.' },
+  drone_avata: { name: '아투 (Avata 2 스타일)', tag: '드론', char: '아', desc: '덕트형 FPV 드론. 1m에서 최대 약 98dB 소음, 고도 20~60m 상공 선회 중.' },
+  drone_recon: { name: '정찰 드론', tag: '드론', char: '정', desc: '4로터 정찰 드론. 상공을 천천히 선회하며 지상을 살핀다.' },
+  ring:      { name: '비행 링 (게이트)', tag: '코스', char: '링', desc: '상공에 떠 있는 FPV 코스 게이트. 터치해서 락온하면 통과 신호가 들어온다.' },
+  crate:     { name: 'AR 보급 상자', tag: '보급', char: '상', desc: '도로 주변에 떨어진 AR 보급 상자. 열면 아투 배터리와 장비가 나온다.' },
+  road:      { name: '실제 도로', tag: '지도', char: '로', desc: 'OpenStreetMap(Overpass) 실제 도로 데이터로 만든 주행로.' },
+};
+const CODEX_TOTAL = Object.keys(CODEX).length;
+
+const NPC_NAMES = ['민수', '지우', '서연', '도윤', '하은', '준호', '유나', '태양', '수아', '현우', '가온', '로아', '시우', '다온', '하람', '윤슬'];
+const NPC_SHIRTS = ['#ff7a59', '#4dd0e1', '#ffd166', '#a78bfa', '#7ee081', '#f472b6', '#60a5fa', '#f9a8d4', '#facc15'];
+const NPC_PANTS = ['#243447', '#1f2a36', '#3b4a5c', '#2d3a2f', '#4a3b2e', '#22262c'];
+const NPC_SKINS = ['#f3c9a5', '#e8b48c', '#d69a72', '#ffd7b8', '#c98e66'];
+const NPC_HAIRS = ['#1b1b1f', '#2d2320', '#4a3528', '#101216', '#6b4a2e', '#3a3f4a'];
+const NPC_LINES = [
+  '좋은 날이야! 드론 비행하기 딱 좋은 날씨네.',
+  '저기 상공에 아투가 돌고 있어. 소리 진짜 크지?',
+  '이 근처 도로를 차들이 꽤 빠르게 달려.',
+  '하늘에 FPV 코스 게이트가 떠 있다는데 봤어?',
+  '보급 상자가 도로 옆에 떨어졌대. 한번 찾아봐!',
+  '오른쪽 드론 레이더 스캔 버튼을 눌러 봐. 상공이 한눈에 보일 거야.',
+  '98dB 어그로 펄스는 신중하게 써. 귀가 아플 수 있으니까!',
+  '아투 프로펠러는 절대 손으로 막으면 안 돼. 안전이 먼저야.',
+];
+const NPC_MISSIONS = [
+  { type: 'scan_drone', title: '상공 드론 스캔해 줘', desc: '드론 레이더 스캔을 쓰거나 하늘의 드론을 직접 터치해서 1대를 스캔해 줘.', reward: 60 },
+  { type: 'find_crate', title: '보급 상자 찾아줘', desc: '도로 주변에 떨어진 AR 보급 상자를 찾아서 열어 줘.', reward: 70 },
+];
+const CRATE_LOOT = ['아투 배터리 1팩', '여분 프로펠러 4개', '시아 충전 케이블', 'Tronsmart T7 Lite 케이블', '손전등 배터리', 'SanDisk 128GB', '호루라기', '예비 스트랩'];
+
+// ---------------- game state ----------------
+const state = {
+  mode: 'sim', started: false,
+  score: 0, xp: 0, level: 1,
+  collected: {},
+  stats: { scans: 0, pulses: 0, rings: 0, crates: 0, chats: 0, cars: 0 },
+};
+function loadSave(){
+  try {
+    const j = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (j && typeof j === 'object') {
+      state.score = j.score | 0; state.xp = j.xp | 0; state.level = Math.max(1, j.level | 0);
+      state.collected = j.collected || {};
+      Object.assign(state.stats, j.stats || {});
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+let saveTimer = 0;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ score: state.score, xp: state.xp, level: state.level, collected: state.collected, stats: state.stats, t: Date.now() }));
+    } catch (e) {}
+  }, 120);
+}
+const xpNeed = () => 200 + (state.level - 1) * 150;
+
+// ---------------- world / player / camera ----------------
+const origin = { lat: DEFAULT_LAT, lon: DEFAULT_LON };
+const player = { x: 0, z: 0, lat: DEFAULT_LAT, lon: DEFAULT_LON, acc: null, gpsFixed: false };
+const cam = { heading: 304, pitch: 7, headingOff: 0, pitchOff: 0 };
+let sensorHeading = 0, sensorPitch = 8;
+const CB = { sh: 0, ch: 1, sp: 0, cp: 1 };
+
+const world = { roads: [], paths: [], source: 'loading', wayCount: 0, fetchX: 0, fetchZ: 0, fetchLat: DEFAULT_LAT, fetchLon: DEFAULT_LON, lastFetch: 0, fetching: false, loadedOnce: false, usedOverpassOnce: false };
+
+let cars = [], npcs = [], drones = [], rings = [], crates = [], roadLabels = [];
+let hitTargets = [];
+let labelRects = [], HUD_RECTS = [];
+let waves = [], bursts = [], floaters = [];
+let scanCd = 0, pulseCd = 0;
+let radarSweep = 0, shakeT = 0, scanFxT = 0;
+let activeMission = null;    // npc object whose mission is active
+let dialogNpc = null;
+let nowSec = 0;
+let fpsAvg = 60, fpsT = 0, frameCount = 0, hudT = 0;
+const keys = { up: false, down: false, left: false, right: false, rotL: false, rotR: false, pitchUp: false, pitchDn: false };
+const joy = { active: false, id: null, x: 0, y: 0 };
+
+// ---------------- camera projection ----------------
+function setCamBasis(){
+  const h = rad(cam.heading), p = rad(cam.pitch);
+  CB.sh = Math.sin(h); CB.ch = Math.cos(h); CB.sp = Math.sin(p); CB.cp = Math.cos(p);
+}
+function toCam(wx, wy, wz){
+  const dx = wx - player.x, dz = wz - player.z, dy = wy - 1.65;
+  const fh = dx * CB.sh + dz * CB.ch;
+  const xr = dx * CB.ch - dz * CB.sh;
+  return { x: xr, y: -fh * CB.sp + dy * CB.cp, z: fh * CB.cp + dy * CB.sp };
+}
+function proj(c){
+  const k = FOCAL / Math.max(c.z, 0.01);
+  return { x: CX + c.x * k, y: CY - c.y * k, k };
+}
+function projectWorld(wx, wy, wz){
+  const c = toCam(wx, wy, wz);
+  if (c.z < NEAR) return null;
+  return proj(c);
+}
+function clipNear(poly){
+  const out = []; const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    const ina = a.z >= NEAR, inb = b.z >= NEAR;
+    if (ina) out.push(a);
+    if (ina !== inb) {
+      const t = (NEAR - a.z) / (b.z - a.z);
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: NEAR });
+    }
+  }
+  return out;
+}
+function latLonToLocal(lat, lon){
+  return { x: (lon - origin.lon) * 111320 * Math.cos(origin.lat * DEG), z: (lat - origin.lat) * 110540 };
+}
+function syncPlayerLatLon(){
+  player.lat = origin.lat + player.z / 110540;
+  player.lon = origin.lon + player.x / (111320 * Math.cos(origin.lat * DEG));
+}
+
+// ---------------- roads / geometry ----------------
+function polyLen(pts){
+  let L = 0; const cum = [0];
+  for (let i = 1; i < pts.length; i++) { L += hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); cum.push(L); }
+  return { length: L, cum };
+}
+function buildStrip(pts, width){
+  const n = pts.length, L = new Array(n), R = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    let tx = b.x - a.x, tz = b.z - a.z; const l = hypot(tx, tz) || 1; tx /= l; tz /= l;
+    const nx = -tz, nz = tx;
+    L[i] = { x: pts[i].x + nx * width / 2, z: pts[i].z + nz * width / 2 };
+    R[i] = { x: pts[i].x - nx * width / 2, z: pts[i].z - nz * width / 2 };
+  }
+  return { L, R };
+}
+function makeRoad(pts, width, kind, name, drivable){
+  if (!pts || pts.length < 2) return null;
+  const { length, cum } = polyLen(pts);
+  if (length < 1) return null;
+  const road = { pts, width, kind, name: name || '', drivable: !!drivable, length, cum, strip: buildStrip(pts, width), dashes: [] };
+  if (drivable && length > 12) {
+    let s = 0;
+    while (s < length - 4) {
+      const a = pointAt(road, s), b = pointAt(road, Math.min(length, s + 3.2));
+      road.dashes.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, mx: (a.x + b.x) / 2, mz: (a.z + b.z) / 2 });
+      s += 8.5;
+    }
+  }
+  return road;
+}
+function pointAt(road, s){
+  const { pts, cum, length } = road;
+  s = clamp(s, 0, length);
+  let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= s) lo = mid; else hi = mid; }
+  const a = pts[lo], b = pts[hi];
+  const seg = cum[hi] - cum[lo] || 1e-6; const t = (s - cum[lo]) / seg;
+  const l = hypot(b.x - a.x, b.z - a.z) || 1;
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: (b.x - a.x) / l, tz: (b.z - a.z) / l };
+}
+function closestS(road, x, z){
+  let best = 0, bd = 1e18;
+  const pts = road.pts, cum = road.cum;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b.x - a.x, dz = b.z - a.z; const L2 = dx * dx + dz * dz || 1e-9;
+    let t = ((x - a.x) * dx + (z - a.z) * dz) / L2; t = clamp(t, 0, 1);
+    const px = a.x + dx * t, pz = a.z + dz * t;
+    const d = (px - x) * (px - x) + (pz - z) * (pz - z);
+    if (d < bd) { bd = d; best = cum[i] + (cum[i + 1] - cum[i]) * t; }
+  }
+  return best;
+}
+
+// ---------------- procedural road network (fallback / instant start) ----------------
+function buildProcedural(){
+  // network center = intersection; player stands at the south-east corner sidewalk
+  const ox = player.x - 7.5, oz = player.z + 16;
+  const pt = (a, b) => ({ x: ox + a, z: oz + b });
+  const roads = [], paths = [];
+  const add = (pts, w, kind, name, drv) => { const r = makeRoad(pts, w, kind, name, drv); if (r) (drv ? roads : paths).push(r); };
+
+  // --- drivable roads ---
+  add([pt(0, -330), pt(0, -110), pt(0, 110), pt(0, 336)], 11, 'road', '아투 대로', true);
+  add([pt(-305, 0), pt(0, 0), pt(305, 0)], 9.5, 'road', '드론길', true);
+  add([pt(-78, -290), pt(-78, 0), pt(-78, 290)], 8, 'road', '프로펠러길', true);
+  add([pt(86, -290), pt(86, 0), pt(86, 290)], 8, 'road', '호수공원로', true);
+  add([pt(-290, 122), pt(-78, 122), pt(0, 122), pt(86, 122), pt(290, 122)], 7, 'road', '정찰로', true);
+  add([pt(-78, -110), pt(0, -110), pt(86, -110)], 7, 'road', '배터리길', true);
+  add([pt(-285, 268), pt(-190, 226), pt(-120, 178), pt(-40, 152), pt(40, 136), pt(150, 96), pt(230, 48), pt(300, 10)], 8, 'road', '광나루 한강길', true);
+  add([pt(86, 46), pt(126, 68), pt(170, 80), pt(218, 66), pt(256, 26)], 6.5, 'road', 'FPV 코스', true);
+  add([pt(86, -58), pt(132, -80), pt(182, -70), pt(232, -38)], 6.5, 'road', '아투 연습장', true);
+  add([pt(-78, 58), pt(-132, 80), pt(-192, 70), pt(-246, 26)], 6.5, 'road', '드론 연습로', true);
+
+  // --- pedestrian paths ---
+  add([pt(6.9, -120), pt(6.9, 80), pt(6.9, 260)], 2.8, 'path', '인도 · 아투 대로 동측', false);
+  add([pt(-6.9, -120), pt(-6.9, 80), pt(-6.9, 260)], 2.8, 'path', '인도 · 아투 대로 서측', false);
+  add([pt(-130, 5.8), pt(130, 5.8)], 2.8, 'path', '인도 · 드론길 북측', false);
+  add([pt(-130, -5.8), pt(130, -5.8)], 2.8, 'path', '인도 · 드론길 남측', false);
+  add([pt(91.2, -70), pt(91.2, 130)], 2.8, 'path', '인도 · 호수공원로', false);
+  add([pt(-72.8, 12), pt(-72.8, 150)], 2.8, 'path', '인도 · 프로펠러길', false);
+  add([pt(30, 40), pt(58, 40), pt(58, 68), pt(30, 68), pt(30, 40)], 3.2, 'path', '광장 산책로', false);
+
+  return { roads, paths };
+}
+function rebuildProceduralAroundPlayer(){
+  const p = buildProcedural();
+  world.roads = p.roads; world.paths = p.paths; world.source = 'procedural'; world.wayCount = p.roads.length;
+}
+
+// ---------------- Overpass (OpenStreetMap) ----------------
+const DRIVE_KEYS = { motorway: 1, trunk: 1, primary: 1, secondary: 1, tertiary: 1, unclassified: 1, residential: 1, living_street: 1, service: 1, motorway_link: 1, trunk_link: 1, primary_link: 1, secondary_link: 1, tertiary_link: 1 };
+const PATH_KEYS = { footway: 1, pedestrian: 1, path: 1, steps: 1, cycleway: 1, track: 1 };
+const ROAD_WIDTH = { motorway: 14, trunk: 13, primary: 12, secondary: 10, tertiary: 9, residential: 7, unclassified: 6.5, living_street: 5.5, service: 5, motorway_link: 7, trunk_link: 7, primary_link: 6.5, secondary_link: 6, tertiary_link: 5.5 };
+const OVERPASS_URLS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+
+function overpassQuery(lat, lon){
+  const r = '^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$';
+  const p = '^(footway|pedestrian|path|cycleway|steps)$';
+  const la = lat.toFixed(6), lo = lon.toFixed(6);
+  return `[out:json][timeout:8];(way["highway"~"${r}"](around:300,${la},${lo});way["highway"~"${p}"](around:300,${la},${lo}););out tags geom;`;
+}
+function _segRoots(a, b, cx, cz, R){
+  const dx = b.x - a.x, dz = b.z - a.z, fx = a.x - cx, fz = a.z - cz;
+  const A = dx * dx + dz * dz || 1e-9, B = 2 * (fx * dx + fz * dz), C = fx * fx + fz * fz - R * R;
+  const s = Math.sqrt(Math.max(0, B * B - 4 * A * C));
+  return [(-B - s) / (2 * A), (-B + s) / (2 * A)];
+}
+// Keep only the parts of a polyline inside the circle (player, R), inserting exact boundary points.
+function clipPolylineToRadius(pts, cx, cz, R){
+  const out = []; let cur = null;
+  const inside = (p) => hypot(p.x - cx, p.z - cz) <= R;
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) { if (inside(pts[i])) cur = [pts[i]]; continue; }
+    const a = pts[i - 1], b = pts[i], ia = inside(a), ib = inside(b);
+    if (ia && ib) { if (!cur) cur = [a]; cur.push(b); }
+    else if (ia && !ib) {
+      const roots = _segRoots(a, b, cx, cz, R);
+      let t = 0.5; for (const r of roots) if (r > 0.0001 && r < 0.9999) { t = r; break; }
+      if (!cur) cur = [a];
+      cur.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+      if (cur.length >= 2) out.push(cur);
+      cur = null;
+    } else if (!ia && ib) {
+      const roots = _segRoots(a, b, cx, cz, R);
+      let t = 0.5; for (const r of roots) if (r > 0.0001 && r < 0.9999) { t = r; break; }
+      cur = [{ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }, b];
+    }
+  }
+  if (cur && cur.length >= 2) out.push(cur);
+  return out;
+}
+function parseOverpass(j){
+  const roads = [], paths = [];
+  const els = (j && j.elements) || [];
+  const cosLat = Math.cos(rad(origin.lat));
+  for (const el of els) {
+    if (el.type !== 'way' || !Array.isArray(el.geometry)) continue;
+    const hw = el.tags && el.tags.highway; if (!hw) continue;
+    const isRoad = !!DRIVE_KEYS[hw], isPath = !!PATH_KEYS[hw];
+    if (!isRoad && !isPath) continue;
+    let pts = [], lx = 0, lz = 0, minD = 1e18;
+    for (const g of el.geometry) {
+      const x = (g.lon - origin.lon) * 111320 * cosLat, z = (g.lat - origin.lat) * 110540;
+      const d = hypot(x - player.x, z - player.z);
+      if (d < minD) minD = d;
+      if (pts.length === 0 || hypot(x - lx, z - lz) >= 6) { pts.push({ x, z }); lx = x; lz = z; }
+    }
+    if (pts.length < 2 || minD > 330) continue;
+    const parts = clipPolylineToRadius(pts, player.x, player.z, 330);
+    const name = (el.tags && el.tags.name) || '';
+    const w = isRoad ? (ROAD_WIDTH[hw] || 6.5) : 2.8;
+    for (const part of parts) {
+      const r = makeRoad(part, w, isRoad ? 'road' : 'path', name, isRoad);
+      if (!r) continue;
+      r.minD = minD;
+      if (isRoad) roads.push(r); else paths.push(r);
+    }
+  }
+  roads.sort((a, b) => a.minD - b.minD);
+  if (roads.length > 90) roads.length = 90;
+  paths.sort((a, b) => a.minD - b.minD);
+  if (paths.length > 40) paths.length = 40;
+  if (paths.length < 2) paths.push(...derivePaths(roads));
+  return { roads, paths };
+}
+function derivePaths(roads){
+  // make sidewalk-like pedestrian paths offset from road edges
+  const out = [];
+  for (const rd of roads) {
+    if (rd.length < 30 || out.length >= 14) continue;
+    for (const side of [1, -1]) {
+      if (out.length >= 14) break;
+      const off = rd.width / 2 + 1.7;
+      const pts = [];
+      for (let i = 0; i < rd.pts.length; i++) {
+        const a = rd.pts[Math.max(0, i - 1)], b = rd.pts[Math.min(rd.pts.length - 1, i + 1)];
+        let tx = b.x - a.x, tz = b.z - a.z; const l = hypot(tx, tz) || 1; tx /= l; tz /= l;
+        pts.push({ x: rd.pts[i].x - tz * off * side, z: rd.pts[i].z + tx * off * side });
+      }
+      const p = makeRoad(pts, 2.4, 'path', (rd.name ? rd.name + ' 인도' : '인도'), false);
+      if (p) out.push(p);
+    }
+  }
+  return out;
+}
+function fetchOverpassDirect(q){
+  return new Promise((resolve) => {
+    let done = false, pending = OVERPASS_URLS.length;
+    const ctrls = [];
+    const finish = (res) => { if (done) return; done = true; ctrls.forEach(c => { try { c.abort(); } catch (e) {} }); resolve(res); };
+    OVERPASS_URLS.forEach((url) => {
+      const ctrl = new AbortController(); ctrls.push(ctrl);
+      const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 8500);
+      fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(q), signal: ctrl.signal })
+        .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(t => {
+          clearTimeout(timer);
+          let parsed = null; try { parsed = parseOverpass(JSON.parse(t)); } catch (e) {}
+          if (parsed && parsed.roads.length >= 2) finish(parsed);
+          else { if (--pending <= 0) finish(null); }
+        })
+        .catch(() => { clearTimeout(timer); if (--pending <= 0) finish(null); });
+    });
+  });
+}
+// Background OSM fetch runs in a tiny Worker so a slow/offline Overpass endpoint never blocks
+// rendering or clutters the page console. Falls back to a direct fetch if Workers are unavailable.
+const OVERPASS_WORKER_SRC = "self.onmessage=function(e){var q=e.data.q,urls=e.data.urls;function attempt(url){return new Promise(function(res){var ctrl=new AbortController();var timer=setTimeout(function(){try{ctrl.abort()}catch(x){}res(null)},8500);fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q),signal:ctrl.signal}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}).then(function(tx){clearTimeout(timer);res(tx)}).catch(function(){clearTimeout(timer);res(null)})})}Promise.all(urls.map(attempt)).then(function(rs){self.postMessage(rs)})};";
+function fetchOverpassWorker(q){
+  return new Promise((resolve) => {
+    let w = null, url = null, done = false;
+    const finish = (v) => { if (done) return; done = true; clearTimeout(guard); try { w && w.terminate(); } catch (e) {} try { url && URL.revokeObjectURL(url); } catch (e) {} resolve(v); };
+    const guard = setTimeout(() => finish(null), 10000);
+    try {
+      url = URL.createObjectURL(new Blob([OVERPASS_WORKER_SRC], { type: 'text/javascript' }));
+      w = new Worker(url);
+      w.onmessage = (e) => finish(Array.isArray(e.data) ? e.data : null);
+      w.onerror = () => finish(null);
+      w.postMessage({ q, urls: OVERPASS_URLS });
+    } catch (e) { finish(null); }
+  });
+}
+async function fetchOverpass(lat, lon){
+  const q = overpassQuery(lat, lon);
+  let texts = null;
+  const hasWorker = (typeof Worker !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL);
+  if (hasWorker) texts = await fetchOverpassWorker(q);
+  else return fetchOverpassDirect(q);
+  if (!texts) return null;
+  let parsed = null;
+  for (const t of texts) {
+    if (!t) continue;
+    try { const pr = parseOverpass(JSON.parse(t)); if (pr && pr.roads.length >= 2) { parsed = pr; break; } } catch (e) {}
+  }
+  return parsed;
+}
+async function requestWorldFetch(reason){
+  if (world.fetching) return;
+  world.fetching = true;
+  const lat = player.lat, lon = player.lon;
+  world.fetchLat = lat; world.fetchLon = lon; world.fetchX = player.x; world.fetchZ = player.z; world.lastFetch = performance.now();
+  updateStatusNow();
+  const res = await fetchOverpass(lat, lon);
+  world.fetching = false;
+  world.loadedOnce = true;
+  world.lastFetch = performance.now();
+  if (res) {
+    world.roads = res.roads; world.paths = res.paths; world.source = 'overpass'; world.wayCount = res.roads.length;
+    world.usedOverpassOnce = true;
+    if (state.started) {
+      spawnEntities({ showcase: false });
+      toast('실제 지도 로드 완료 — OpenStreetMap 도로 ' + res.roads.length + '개', 'ok');
+      if (state.mode === 'sim') faceAlongNearestRoad();
+    }
+  } else {
+    if (world.source !== 'overpass') { world.source = 'procedural'; world.wayCount = world.roads.length; }
+  }
+  updateStatusNow();
+}
+
+// ---------------- car sprite generators ----------------
+const spriteCache = new Map();
+function makeSprite(key, w, h, drawFn){
+  if (spriteCache.has(key)) return spriteCache.get(key);
+  const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w)); cv.height = Math.max(1, Math.round(h));
+  const c = cv.getContext('2d'); drawFn(c, cv.width, cv.height);
+  spriteCache.set(key, cv); return cv;
+}
+function carSprite(type, color, view){
+  const spec = CAR_TYPES[type];
+  const key = 'car:' + type + ':' + color + ':' + view;
+  if (spriteCache.has(key)) return spriteCache.get(key);
+  if (view === 'side') {
+    const w = 256, h = Math.max(52, Math.round(256 * spec.height / spec.len));
+    return makeSprite(key, w, h, (x, ww, hh) => drawCarSide(x, ww, hh, type, color));
+  }
+  const w = 160, h = Math.max(70, Math.round(w * spec.height / spec.width));
+  return makeSprite(key, w, h, (x, ww, hh) => drawCarFront(x, ww, hh, type, color));
+}
+function drawCarSide(c, W_, H_, type, color){
+  c.clearRect(0, 0, W_, H_);
+  const gy = H_ - 1;
+  const wheelR = H_ * (type === 'truck' ? 0.155 : (type === 'sport' ? 0.175 : 0.185));
+  const bodyDark = shade(color, -0.42), bodyLight = shade(color, 0.30);
+  const bodyGrad = c.createLinearGradient(0, H_ * 0.1, 0, gy);
+  bodyGrad.addColorStop(0, bodyLight); bodyGrad.addColorStop(0.55, color); bodyGrad.addColorStop(1, bodyDark);
+  const glass = '#122334';
+
+  // ground shadow
+  c.fillStyle = 'rgba(0,0,0,0.4)';
+  c.beginPath(); c.ellipse(W_ * 0.5, gy - 1, W_ * 0.47, H_ * 0.075, 0, 0, TAU); c.fill();
+
+  function wheel(x, r){
+    c.fillStyle = '#07090c'; c.beginPath(); c.arc(x, gy - r, r, 0, TAU); c.fill();
+    c.fillStyle = '#8d9cad'; c.beginPath(); c.arc(x, gy - r, r * 0.56, 0, TAU); c.fill();
+    c.fillStyle = '#2b3845'; c.beginPath(); c.arc(x, gy - r, r * 0.24, 0, TAU); c.fill();
+    c.strokeStyle = '#c8d5e2'; c.lineWidth = Math.max(1, r * 0.12);
+    c.beginPath(); c.arc(x, gy - r, r * 0.56, 0, TAU); c.stroke();
+  }
+
+  if (type === 'truck') {
+    const boxTop = H_ * 0.10, boxBottom = gy - wheelR * 0.55;
+    const cg = c.createLinearGradient(0, boxTop, 0, boxBottom); cg.addColorStop(0, '#f3f6f9'); cg.addColorStop(0.5, '#cfd8e2'); cg.addColorStop(1, '#8e9bac');
+    c.fillStyle = cg; rrPath(c, W_ * 0.03, boxTop, W_ * 0.58, boxBottom - boxTop, H_ * 0.03); c.fill();
+    c.strokeStyle = 'rgba(50,65,82,.45)'; c.lineWidth = 1.5;
+    for (let i = 1; i < 7; i++) { const x = W_ * 0.03 + (W_ * 0.58) * i / 7; c.beginPath(); c.moveTo(x, boxTop + 2); c.lineTo(x, boxBottom - 2); c.stroke(); }
+    c.fillStyle = color; c.fillRect(W_ * 0.03, boxTop + (boxBottom - boxTop) * 0.62, W_ * 0.58, (boxBottom - boxTop) * 0.16);
+    const cabTop = H_ * 0.20;
+    c.fillStyle = bodyGrad; rrPath(c, W_ * 0.60, cabTop, W_ * 0.38, boxBottom - cabTop, H_ * 0.06); c.fill();
+    c.fillStyle = glass; rrPath(c, W_ * 0.70, cabTop + H_ * 0.05, W_ * 0.23, H_ * 0.20, 3); c.fill();
+    c.fillStyle = 'rgba(160,220,255,.22)'; c.beginPath(); c.moveTo(W_ * 0.73, cabTop + H_ * 0.05); c.lineTo(W_ * 0.80, cabTop + H_ * 0.05); c.lineTo(W_ * 0.74, cabTop + H_ * 0.25); c.lineTo(W_ * 0.70, cabTop + H_ * 0.25); c.closePath(); c.fill();
+    c.fillStyle = '#fff3b0'; rrPath(c, W_ * 0.925, H_ * 0.52, W_ * 0.055, H_ * 0.075, 3); c.fill();
+    c.fillStyle = '#ff3b30'; rrPath(c, W_ * 0.03, H_ * 0.66, W_ * 0.022, H_ * 0.07, 2); c.fill();
+    c.fillStyle = '#20262d'; c.fillRect(W_ * 0.03, boxBottom - 1, W_ * 0.95, H_ * 0.05);
+    wheel(W_ * 0.17, wheelR); wheel(W_ * 0.31, wheelR); wheel(W_ * 0.80, wheelR);
+    return;
+  }
+
+  const isSport = type === 'sport', isSuv = type === 'suv';
+  const roofY = isSport ? H_ * 0.26 : isSuv ? H_ * 0.055 : H_ * 0.075;
+  const beltY = isSport ? H_ * 0.50 : isSuv ? H_ * 0.46 : H_ * 0.44;
+  const bodyBottom = gy - wheelR * 0.34;
+  const frontX = W_ * 0.965, rearX = W_ * 0.035;
+
+  c.fillStyle = bodyGrad;
+  rrPath(c, rearX, beltY - H_ * 0.05, frontX - rearX, bodyBottom - (beltY - H_ * 0.05), H_ * 0.12); c.fill();
+  if (isSport) {
+    c.fillStyle = bodyGrad; c.beginPath(); c.moveTo(W_ * 0.86, beltY - H_ * 0.02); c.lineTo(W_ * 0.965, beltY + H_ * 0.06); c.lineTo(W_ * 0.86, beltY + H_ * 0.10); c.closePath(); c.fill();
+  }
+
+  const cA = isSuv ? W_ * 0.17 : W_ * 0.25;
+  const cB = isSuv ? W_ * 0.34 : W_ * 0.35;
+  const cC = isSuv ? W_ * 0.80 : W_ * 0.66;
+  const cD = isSuv ? W_ * 0.90 : W_ * 0.80;
+  c.fillStyle = bodyGrad;
+  c.beginPath(); c.moveTo(cA, beltY); c.lineTo(cB, roofY); c.lineTo(cC, roofY); c.lineTo(cD, beltY); c.closePath(); c.fill();
+  const inA = cA + W_ * 0.035, inB = cB + W_ * 0.03, inC = cC - W_ * 0.025, inD = cD - W_ * 0.04;
+  const wy1 = beltY - H_ * 0.035, wy0 = roofY + H_ * 0.055;
+  c.fillStyle = glass;
+  c.beginPath(); c.moveTo(inA, wy1); c.lineTo(inB + W_ * 0.01, wy0); c.lineTo(inC, wy0); c.lineTo(inD, wy1); c.closePath(); c.fill();
+  c.fillStyle = 'rgba(150,215,255,.22)';
+  c.beginPath(); c.moveTo(inB + W_ * 0.04, wy0); c.lineTo(inB + W_ * 0.11, wy0); c.lineTo(inA + W_ * 0.075, wy1); c.lineTo(inA + W_ * 0.01, wy1); c.closePath(); c.fill();
+  const px = (inB + inD) / 2 + W_ * 0.02;
+  c.strokeStyle = shade(color, -0.15); c.lineWidth = Math.max(2, W_ * 0.012);
+  c.beginPath(); c.moveTo(px, wy0); c.lineTo(px + W_ * 0.01, wy1); c.stroke();
+  c.strokeStyle = 'rgba(0,0,0,.28)'; c.lineWidth = Math.max(1, W_ * 0.006);
+  c.beginPath(); c.moveTo(W_ * 0.52, beltY + H_ * 0.02); c.lineTo(W_ * 0.52, bodyBottom - H_ * 0.02); c.stroke();
+  c.fillStyle = shade(color, 0.5); c.fillRect(W_ * 0.56, beltY + H_ * 0.05, W_ * 0.035, H_ * 0.025);
+  c.fillRect(W_ * 0.42, beltY + H_ * 0.05, W_ * 0.035, H_ * 0.025);
+  c.fillStyle = bodyDark; rrPath(c, cD - W_ * 0.035, beltY - H_ * 0.085, W_ * 0.05, H_ * 0.04, 2); c.fill();
+  c.fillStyle = '#fff4b8'; rrPath(c, W_ * 0.905, beltY + H_ * 0.01, W_ * 0.058, H_ * 0.075, 3); c.fill();
+  c.fillStyle = 'rgba(255,246,190,.35)'; rrPath(c, W_ * 0.925, beltY - H_ * 0.02, W_ * 0.06, H_ * 0.13, 6); c.fill();
+  c.fillStyle = '#ff3b30'; rrPath(c, W_ * 0.032, beltY + H_ * 0.015, W_ * 0.05, H_ * 0.075, 3); c.fill();
+  c.fillStyle = 'rgba(10,14,18,.55)'; c.fillRect(rearX + W_ * 0.02, bodyBottom - H_ * 0.05, frontX - rearX - W_ * 0.04, H_ * 0.05);
+  if (isSport) {
+    c.fillStyle = bodyDark; c.fillRect(W_ * 0.05, roofY + H_ * 0.02, W_ * 0.16, H_ * 0.035);
+    c.fillRect(W_ * 0.08, roofY + H_ * 0.05, W_ * 0.025, H_ * 0.09);
+    c.fillStyle = '#f5f7fa'; c.fillRect(W_ * 0.1, beltY + H_ * 0.02, W_ * 0.72, H_ * 0.035);
+  }
+  if (isSuv) {
+    c.strokeStyle = '#1c232b'; c.lineWidth = Math.max(2, H_ * 0.035);
+    c.beginPath(); c.moveTo(W_ * 0.24, roofY - H_ * 0.005); c.lineTo(W_ * 0.72, roofY - H_ * 0.005); c.stroke();
+  }
+  wheel(W_ * 0.21, wheelR); wheel(W_ * 0.79, wheelR);
+  c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = Math.max(2, wheelR * 0.22);
+  c.beginPath(); c.arc(W_ * 0.21, gy - wheelR, wheelR * 1.08, Math.PI, TAU); c.stroke();
+  c.beginPath(); c.arc(W_ * 0.79, gy - wheelR, wheelR * 1.08, Math.PI, TAU); c.stroke();
+}
+function drawCarFront(c, W_, H_, type, color){
+  c.clearRect(0, 0, W_, H_);
+  const gy = H_ - 1;
+  const isTruck = type === 'truck', isSport = type === 'sport', isSuv = type === 'suv';
+  const bodyDark = shade(color, -0.45), bodyLight = shade(color, 0.32);
+  const grad = c.createLinearGradient(0, 0, 0, gy); grad.addColorStop(0, bodyLight); grad.addColorStop(0.6, color); grad.addColorStop(1, bodyDark);
+  c.fillStyle = 'rgba(0,0,0,.42)'; c.beginPath(); c.ellipse(W_ * 0.5, gy - 1, W_ * 0.46, H_ * 0.055, 0, 0, TAU); c.fill();
+  c.fillStyle = '#07090c';
+  rrPath(c, W_ * 0.045, gy - H_ * 0.17, W_ * 0.16, H_ * 0.17, 4); c.fill();
+  rrPath(c, W_ * 0.795, gy - H_ * 0.17, W_ * 0.16, H_ * 0.17, 4); c.fill();
+  const bodyTop = H_ * (isTruck ? 0.06 : isSport ? 0.46 : isSuv ? 0.36 : 0.40);
+  const bodyH = gy - H_ * 0.05 - bodyTop;
+  c.fillStyle = grad; rrPath(c, W_ * 0.07, bodyTop, W_ * 0.86, bodyH, H_ * 0.09); c.fill();
+  if (!isTruck) {
+    const roofTop = H_ * (isSport ? 0.24 : isSuv ? 0.08 : 0.14);
+    c.fillStyle = grad;
+    c.beginPath(); c.moveTo(W_ * 0.14, bodyTop + H_ * 0.05); c.lineTo(W_ * 0.22, roofTop); c.lineTo(W_ * 0.78, roofTop); c.lineTo(W_ * 0.86, bodyTop + H_ * 0.05); c.closePath(); c.fill();
+    c.fillStyle = '#122334';
+    c.beginPath(); c.moveTo(W_ * 0.19, bodyTop + H_ * 0.03); c.lineTo(W_ * 0.25, roofTop + H_ * 0.045); c.lineTo(W_ * 0.75, roofTop + H_ * 0.045); c.lineTo(W_ * 0.81, bodyTop + H_ * 0.03); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(150,215,255,.20)';
+    c.beginPath(); c.moveTo(W_ * 0.27, roofTop + H_ * 0.045); c.lineTo(W_ * 0.45, roofTop + H_ * 0.045); c.lineTo(W_ * 0.32, bodyTop + H_ * 0.03); c.lineTo(W_ * 0.20, bodyTop + H_ * 0.03); c.closePath(); c.fill();
+  } else {
+    c.fillStyle = '#122334'; rrPath(c, W_ * 0.18, H_ * 0.12, W_ * 0.64, H_ * 0.2, H_ * 0.03); c.fill();
+  }
+  c.fillStyle = shade(color, -0.5); rrPath(c, W_ * 0.06, gy - H_ * 0.20, W_ * 0.88, H_ * 0.13, H_ * 0.04); c.fill();
+  c.fillStyle = '#0d1319'; rrPath(c, W_ * 0.36, bodyTop + bodyH * 0.42, W_ * 0.28, H_ * 0.10, 4); c.fill();
+  c.fillStyle = '#fff6c2';
+  const hy = bodyTop + bodyH * 0.44, hw = W_ * 0.15, hh = H_ * 0.075;
+  rrPath(c, W_ * 0.115, hy, hw, hh, 4); c.fill();
+  rrPath(c, W_ * 0.735, hy, hw, hh, 4); c.fill();
+  c.fillStyle = 'rgba(255,244,180,.35)';
+  rrPath(c, W_ * 0.09, hy - H_ * 0.02, hw + W_ * 0.05, hh + H_ * 0.04, 8); c.fill();
+  rrPath(c, W_ * 0.71, hy - H_ * 0.02, hw + W_ * 0.05, hh + H_ * 0.04, 8); c.fill();
+  c.fillStyle = '#e8eef4'; rrPath(c, W_ * 0.40, gy - H_ * 0.155, W_ * 0.20, H_ * 0.055, 2); c.fill();
+  c.fillStyle = '#24323f'; c.font = '700 ' + Math.round(W_ * 0.07) + 'px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(isSport ? 'FPV' : isTruck ? '화물' : 'AR', W_ * 0.5, gy - H_ * 0.127);
+  c.fillStyle = bodyDark; c.fillRect(W_ * 0.03, bodyTop + H_ * 0.05, W_ * 0.05, H_ * 0.05); c.fillRect(W_ * 0.92, bodyTop + H_ * 0.05, W_ * 0.05, H_ * 0.05);
+}
+
+// ---------------- entity spawning ----------------
+const CAR_WEIGHTED = (() => { const arr = []; for (const k in CAR_TYPES) { for (let i = 0; i < Math.round(CAR_TYPES[k].weight * 2); i++) arr.push(k); } return arr; })();
+const RING_COLORS = ['#38f2ff', '#ff5bd0', '#b6ff3c', '#ffc65c'];
+function pickCarType(){ return pick(CAR_WEIGHTED); }
+function makeCar(type, road, s, dir, color){
+  const spec = CAR_TYPES[type];
+  color = color || (type === 'truck' ? pick(['#f4f4f2', '#dce6ee', '#ffd166', '#8fc2ee']) : pick(CAR_COLORS));
+  return { kind: 'car', id: type, type, spec, color, road, s: clamp(s, 0, road.length), dir, speed: rand(spec.speed[0], spec.speed[1]), lane: type === 'truck' ? 2.5 : 2.05, x: 0, z: 0, yaw: 0, scanT: 0,
+    spriteSide: carSprite(type, color, 'side'), spriteFront: carSprite(type, color, 'front') };
+}
+function addDrone(drones, type, cx, cz, radius, baseAlt, angSpeed, phase, name){
+  drones.push({ kind: 'drone', id: 'drone_' + drones.length, type, cx, cz, radius, angle: phase, angSpeed, baseAlt, altAmp: rand(1.5, 4), altPhase: rand(0, TAU),
+    size: type === 'avata' ? 0.5 : 0.62, aggroT: 0, scannedT: 0, name, x: cx + Math.cos(phase) * radius, y: baseAlt, z: cz + Math.sin(phase) * radius, codexId: type === 'avata' ? 'drone_avata' : 'drone_recon' });
+}
+function spawnEntities(opts = {}){
+  const showcase = !!opts.showcase;
+  cars = []; npcs = []; drones = []; rings = []; crates = []; roadLabels = []; activeMission = null; closeDialog();
+  const drivable = world.roads.filter(r => r.length > 26);
+  const ox = player.x - 7.5, oz = player.z + 16;
+  const P = (a, b) => ({ x: ox + a, z: oz + b });
+  const findRoad = (name) => world.roads.find(r => r.name === name);
+
+  // ---------- cars ----------
+  let total = 0;
+  for (const road of drivable) {
+    if (total >= 26) break;
+    const n = clamp(Math.round(road.length / 115), 1, 3);
+    for (let i = 0; i < n && total < 26; i++) {
+      cars.push({ kind: 'car', ...makeCar(pickCarType(), road, rand(0, road.length), Math.random() < 0.5 ? 1 : -1) });
+      total++;
+    }
+  }
+  if (showcase) {
+    const main = findRoad('아투 대로') || drivable[0];
+    if (main) {
+      const spot = (type, a, b, dir, color) => { const pt = P(a, b); cars.push(makeCar(type, main, closestS(main, pt.x, pt.z), dir, color)); };
+      spot('suv', 0, 6, 1, '#2e7fd6');
+      spot('sport', 0, 30, 1, '#e7b53c');
+      spot('sedan', 0, 42, -1, '#d94b3d');
+      spot('truck', 0, 70, -1, '#f4f4f2');
+      spot('suv', 0, 70, 1, '#c9d1d9');
+    }
+    const ews = findRoad('드론길');
+    if (ews) {
+      const spot2 = (type, a, b, dir, color) => { const pt = P(a, b); cars.push(makeCar(type, ews, closestS(ews, pt.x, pt.z), dir, color)); };
+      const spot2ret = (type, a, b, dir, color) => { const pt = P(a, b); const car = makeCar(type, ews, closestS(ews, pt.x, pt.z), dir, color); cars.push(car); return car; };
+      const slow = spot2ret('sedan', 44, 0, -1, '#4fae7a'); if (slow) slow.speed = 9;
+      const slow2 = spot2ret('truck', -62, 0, 1, '#8fc2ee'); if (slow2) slow2.speed = 6;
+      spot2('sport', 80, 0, -1, '#8c5ad6');
+    }
+  }
+
+  // ---------- NPCs ----------
+  const paths = (world.paths.length ? world.paths : derivePaths(world.roads));
+  const pathDist = (p) => { let m = 1e18; for (const q of p.pts) { const d = hypot(q.x - player.x, q.z - player.z); if (d < m) m = d; } return m; };
+  const sortedPaths = paths.slice().sort((a, b) => pathDist(a) - pathDist(b));
+  const names = NPC_NAMES.slice().sort(() => Math.random() - 0.5);
+  let missionCount = 0;
+  const npcTotal = showcase ? 11 : 9;
+  for (let i = 0; i < npcTotal; i++) {
+    const pth = sortedPaths[i % Math.min(sortedPaths.length, 8)] || paths[i % paths.length];
+    if (!pth || pth.length < 6) continue;
+    let mission = null;
+    if (i % 2 === 0 && missionCount < 5) { mission = Object.assign({}, pick(NPC_MISSIONS), { state: 'offer' }); missionCount++; }
+    npcs.push({
+      kind: 'npc', id: 'npc_' + i, name: names[i % names.length], path: pth, s: rand(0, pth.length), dir: Math.random() < 0.5 ? 1 : -1,
+      baseSpeed: rand(1.0, 1.55), speed: rand(1.0, 1.55), phase: rand(0, TAU), waitT: 0,
+      look: { skin: pick(NPC_SKINS), hair: pick(NPC_HAIRS), shirt: pick(NPC_SHIRTS), pants: pick(NPC_PANTS), hat: Math.random() < 0.28, hatColor: pick(['#d94b3d', '#2e7fd6', '#e7b53c', '#2b3440']) },
+      line: pick(NPC_LINES), mission, x: 0, z: 0, yaw: 0, bubble: '', bubbleT: 0, scanT: 0,
+    });
+  }
+  if (showcase) {
+    const northPath = paths.find(p => p.name.indexOf('드론길 북측') >= 0);
+    const eastPath = paths.find(p => p.name.indexOf('아투 대로 동측') >= 0);
+    const place = (npc, pth, pt) => { if (npc && pth) { npc.path = pth; npc.s = closestS(pth, pt.x, pt.z); npc.dir = 1; npc.waitT = 0; } };
+    if (northPath) { place(npcs[0], northPath, P(6.4, 5.8)); place(npcs[2], northPath, P(8.0, 5.8)); }
+    if (eastPath) { place(npcs[1], eastPath, P(6.9, 24)); place(npcs[3], eastPath, P(6.9, 48)); }
+  }
+
+  // ---------- drones ----------
+  if (showcase) {
+    addDrone(drones, 'avata', P(0, 44).x, P(0, 44).z, 13, 21, 0.10, -1.35, 'A-01');
+    addDrone(drones, 'avata', P(3, 88).x, P(3, 88).z, 26, 42, 0.12, -1.72, 'A-02');
+    addDrone(drones, 'recon', P(8, 44).x, P(8, 44).z, 12, 30, 0.16, -1.77, 'R-01');
+    addDrone(drones, 'recon', P(-12, 83).x, P(-12, 83).z, 24, 42, 0.10, -1.53, 'R-02');
+    addDrone(drones, 'avata', P(-15, 132).x, P(-15, 132).z, 30, 54, 0.14, 0.4, 'A-03');
+  } else {
+    for (let i = 0; i < 6; i++) {
+      const type = i % 2 === 0 ? 'avata' : 'recon';
+      const a = rand(0, TAU), dist = i === 0 ? rand(24, 40) : rand(30, 90);
+      const cx = player.x + Math.cos(a) * dist, cz = player.z + Math.sin(a) * dist;
+      const alt = type === 'avata' ? rand(22, 50) : rand(30, 58);
+      addDrone(drones, type, cx, cz, rand(16, 34), alt, rand(0.18, 0.34), rand(0, TAU), type === 'avata' ? ('A-0' + (i / 2 + 1)) : ('R-0' + (i / 2 + 1)));
+    }
+  }
+
+  // ---------- rings ----------
+  if (showcase) {
+    const rp = [[2, 40, 22], [-8, 34, 16], [6, 48, 16], [-25, 170, 46], [60, 30, 18]];
+    rp.forEach((v, i) => { const p = P(v[0], v[1]); rings.push({ kind: 'ring', id: 'ring_' + i, n: i + 1, x: p.x, z: p.z, y: v[2], r: 3.2, color: RING_COLORS[i % RING_COLORS.length], phase: rand(0, TAU), active: true, respawnT: 0, scanT: 0, codexId: 'ring' }); });
+  } else {
+    for (let i = 0; i < 6; i++) { const a = cam.heading * DEG + rand(-1.4, 1.4), d = rand(35, 110); rings.push({ kind: 'ring', id: 'ring_' + i, n: i + 1, x: player.x + Math.sin(a) * d, z: player.z + Math.cos(a) * d, y: rand(16, 46), r: 3.2, color: RING_COLORS[i % RING_COLORS.length], phase: rand(0, TAU), active: true, respawnT: 0, scanT: 0, codexId: 'ring' }); }
+  }
+
+  // ---------- crates ----------
+  if (showcase) {
+    const cp = [[9, 8], [11, 30], [-22, 60], [6, 60]];
+    cp.forEach((v, i) => { const p = P(v[0], v[1]); crates.push({ kind: 'crate', id: 'crate_' + i, x: p.x, z: p.z, active: true, respawnT: 0, phase: rand(0, TAU), highlightT: 0, codexId: 'crate' }); });
+  } else {
+    for (let i = 0; i < 4; i++) { const a = cam.heading * DEG + rand(-1.3, 1.3), d = rand(16, 60); crates.push({ kind: 'crate', id: 'crate_' + i, x: player.x + Math.sin(a) * d, z: player.z + Math.cos(a) * d, active: true, respawnT: 0, phase: rand(0, TAU), highlightT: 0, codexId: 'crate' }); }
+  }
+
+  // ---------- road labels ----------
+  {
+    const hh = rad(cam.heading), sh = Math.sin(hh), ch = Math.cos(hh);
+    for (const rd of world.roads) {
+      if (!rd.name) continue;
+      let anchor = null, best = 1e18;
+      const step = Math.max(5, rd.length / 44);
+      for (let s = 0; s <= rd.length; s += step) {
+        const p = pointAt(rd, s); const dx = p.x - player.x, dz = p.z - player.z; const d = hypot(dx, dz);
+        if (d < 28 || d > 120) continue;
+        const fwd = dx * sh + dz * ch, right = dx * ch - dz * sh;
+        if (fwd < 18) continue;
+        const ratio = right / fwd;
+        if (Math.abs(ratio) > 0.42) continue;
+        const score = Math.abs(d - 55) + Math.abs(ratio) * 40;
+        if (score < best) { best = score; anchor = { x: p.x, z: p.z }; }
+      }
+      if (anchor && roadLabels.length < 4) roadLabels.push({ kind: 'label', name: rd.name, x: anchor.x, z: anchor.z, y: 8.4 });
+    }
+  }
+  // initial positions
+  for (const c of cars) updateCar(c, 0);
+  for (const n of npcs) updateNpc(n, 0);
+  for (const d of drones) updateDrone(d, 0);
+}
+function faceAlongNearestRoad(){
+  let best = null, bd = 1e18;
+  for (const rd of world.roads) {
+    for (let i = 0; i < rd.pts.length; i++) { const p = rd.pts[i]; const d = hypot(p.x - player.x, p.z - player.z); if (d > 25 || d >= bd) continue; bd = d; best = p; }
+  }
+  if (best) { const ang = Math.atan2(best.x - player.x, best.z - player.z) / DEG; if (isFinite(ang)) cam.heading = norm360(ang); }
+}
+
+// ---------------- update ----------------
+function updateCar(car, dt){
+  const road = car.road;
+  car.s += car.dir * car.speed * dt;
+  if (car.s > road.length) car.s -= road.length;
+  if (car.s < 0) car.s += road.length;
+  const p = pointAt(road, car.s);
+  const hx = p.tx * car.dir, hz = p.tz * car.dir;
+  const rx = hz, rz = -hx;
+  car.x = p.x + rx * car.lane; car.z = p.z + rz * car.lane;
+  car.yaw = Math.atan2(hx, hz);
+  if (car.scanT > 0) car.scanT -= dt;
+}
+function updateNpc(npc, dt){
+  if (npc.waitT > 0) npc.waitT -= dt;
+  else {
+    npc.s += npc.dir * npc.speed * dt;
+    if (npc.s >= npc.path.length) { npc.s = npc.path.length; npc.dir = -1; npc.waitT = rand(1, 2.5); }
+    else if (npc.s <= 0) { npc.s = 0; npc.dir = 1; npc.waitT = rand(1, 2.5); }
+    else if (Math.random() < dt * 0.025) npc.waitT = rand(1.5, 4);
+  }
+  const p = pointAt(npc.path, npc.s);
+  npc.x = p.x; npc.z = p.z;
+  npc.yaw = Math.atan2(p.tx * npc.dir, p.tz * npc.dir);
+  if (npc.waitT <= 0) npc.phase = (npc.phase + npc.speed * dt * 3.4) % TAU;
+  if (npc.bubbleT > 0) { npc.bubbleT -= dt; if (npc.bubbleT <= 0) npc.bubble = ''; }
+  if (npc.scanT > 0) npc.scanT -= dt;
+}
+function updateDrone(d, dt){
+  if (d.aggroT > 0) d.aggroT -= dt;
+  if (d.scannedT > 0) d.scannedT -= dt;
+  const boost = d.aggroT > 0 ? 1.9 : 1;
+  d.angle += d.angSpeed * boost * dt;
+  const r = d.radius * (d.aggroT > 0 ? 0.86 : 1);
+  d.x = d.cx + Math.cos(d.angle) * r;
+  d.z = d.cz + Math.sin(d.angle) * r;
+  d.y = d.baseAlt + Math.sin(nowSec * 0.7 + d.altPhase) * d.altAmp + (d.aggroT > 0 ? Math.sin(nowSec * 6 + d.altPhase) * 1.4 : 0);
+  const dd = hypot(d.x - player.x, d.z - player.z);
+  if (dd > 175) {
+    const a = rand(0, TAU), dist = rand(38, 88);
+    d.cx = player.x + Math.cos(a) * dist; d.cz = player.z + Math.sin(a) * dist;
+    d.angle = Math.atan2(player.z - d.cz, player.x - d.cx) + rand(-0.6, 0.6);
+    d.radius = rand(16, 32); d.baseAlt = d.type === 'avata' ? rand(22, 48) : rand(30, 58);
+  }
+}
+function relocateAhead(obj, minD, maxD){
+  const a = cam.heading * DEG + rand(-0.55, 0.55); const d = rand(minD, maxD);
+  obj.x = player.x + Math.sin(a) * d; obj.z = player.z + Math.cos(a) * d;
+}
+function respawnRing(r){ relocateAhead(r, 35, 105); r.y = rand(16, 46); r.active = true; r.phase = rand(0, TAU); r.scanT = 0; r.color = pick(RING_COLORS); r.n = (r.n % 9) + 1; }
+function respawnCrate(k){ relocateAhead(k, 16, 55); k.active = true; k.highlightT = 0; }
+function updatePickups(dt){
+  for (const r of rings) {
+    if (r.active) { r.phase += dt; if (r.scanT > 0) r.scanT -= dt; }
+    else { r.respawnT -= dt; if (r.respawnT <= 0) respawnRing(r); }
+  }
+  for (const k of crates) {
+    if (k.active) { if (k.highlightT > 0) k.highlightT -= dt; }
+    else { k.respawnT -= dt; if (k.respawnT <= 0) respawnCrate(k); }
+  }
+}
+function updateFx(dt){
+  for (let i = waves.length - 1; i >= 0; i--) { waves[i].t += dt; if (waves[i].t > waves[i].dur) waves.splice(i, 1); }
+  for (let i = bursts.length - 1; i >= 0; i--) { const b = bursts[i]; b.t += dt; b.x += b.vx * dt; b.y += b.vy * dt; b.vy += 180 * dt; b.vx *= 0.985; if (b.t > b.dur) bursts.splice(i, 1); }
+  for (let i = floaters.length - 1; i >= 0; i--) { const f = floaters[i]; f.t += dt; f.y -= 34 * dt; if (f.t > f.dur) floaters.splice(i, 1); }
+}
+
+function update(dt, now){
+  nowSec = now / 1000;
+  if (state.mode === 'sim') {
+    let jx = joy.x, jy = joy.y;
+    if (keys.up) jy -= 1; if (keys.down) jy += 1; if (keys.left) jx -= 1; if (keys.right) jx += 1;
+    if (keys.rotL) cam.heading -= 95 * dt; if (keys.rotR) cam.heading += 95 * dt;
+    if (keys.pitchUp) cam.pitch = clamp(cam.pitch + 42 * dt, -35, 80);
+    if (keys.pitchDn) cam.pitch = clamp(cam.pitch - 42 * dt, -35, 80);
+    const m = hypot(jx, jy);
+    if (m > 0.06) {
+      const mag = Math.min(1, m);
+      const h = rad(cam.heading);
+      const fwd = -jy, strafe = jx;
+      const speed = 13 * mag;
+      player.x += (Math.sin(h) * fwd + Math.cos(h) * strafe) * speed * dt;
+      player.z += (Math.cos(h) * fwd - Math.sin(h) * strafe) * speed * dt;
+      syncPlayerLatLon();
+    }
+    cam.heading = norm360(cam.heading);
+  } else {
+    cam.heading = norm360(sensorHeading + cam.headingOff);
+    cam.pitch = clamp(sensorPitch + cam.pitchOff, -40, 85);
+  }
+  if (scanCd > 0) scanCd = Math.max(0, scanCd - dt);
+  if (pulseCd > 0) pulseCd = Math.max(0, pulseCd - dt);
+  if (radarSweep > 0) radarSweep = Math.max(0, radarSweep - dt);
+  if (scanFxT > 0) scanFxT = Math.max(0, scanFxT - dt);
+  if (shakeT > 0) shakeT = Math.max(0, shakeT - dt);
+
+  for (const c of cars) updateCar(c, dt);
+  for (const n of npcs) updateNpc(n, dt);
+  for (const d of drones) updateDrone(d, dt);
+  updatePickups(dt);
+  updateFx(dt);
+
+  if (world.loadedOnce && !world.fetching && now - world.lastFetch > 8000) {
+    const dx = player.x - world.fetchX, dz = player.z - world.fetchZ;
+    if (hypot(dx, dz) > 230) {
+      if (world.source !== 'overpass') { rebuildProceduralAroundPlayer(); spawnEntities({ showcase: false }); }
+      requestWorldFetch('move');
+    }
+  }
+  hudT += dt;
+  if (hudT > 0.15) { hudT = 0; updateHUD(); }
+}
+
+// ---------------- render : background ----------------
+function drawSkyline(horizonY, hScale, color, alpha, seed){
+  const hfovDeg = 2 * Math.atan((W / 2) / FOCAL) / DEG;
+  const step = 1.1;
+  const start = cam.heading - hfovDeg / 2 - 1;
+  const nCols = Math.ceil((hfovDeg + 2) / step);
+  ctx.fillStyle = color; ctx.globalAlpha = alpha;
+  for (let i = 0; i <= nCols; i++) {
+    const az = start + i * step;
+    const idx = Math.floor(az / 1.8 + seed * 100);
+    const hgt = hash1(idx * 0.731 + seed * 7.3);
+    const blocks = hgt > 0.84 ? (0.8 + hash1(idx * 2.1 + 3) * 1.9) * 2.0 : hgt * 1.7;
+    const e = blocks * hScale * DEG;
+    const x = CX + Math.tan(rad(normDeg(az - cam.heading))) * FOCAL;
+    const cw = Math.tan(rad(step)) * FOCAL + 1.5;
+    if (x < -cw || x > W + cw) continue;
+    const topY = horizonY - Math.tan(e) * FOCAL;
+    ctx.fillRect(x - cw / 2, topY, cw, horizonY - topY + 4);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawSimBackground(){
+  const horizonY = CY + FOCAL * Math.tan(rad(cam.pitch));
+  const skyTop = Math.min(horizonY - H * 1.1, -H * 0.25);
+  const g = ctx.createLinearGradient(0, skyTop, 0, Math.max(horizonY, skyTop + 10));
+  g.addColorStop(0, '#071630'); g.addColorStop(0.42, '#14427a'); g.addColorStop(0.76, '#3f8fd0'); g.addColorStop(0.92, '#ffbe7c'); g.addColorStop(1, '#ffdca8');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (horizonY < H + 4) {
+    const gy = Math.max(0, horizonY);
+    const gg = ctx.createLinearGradient(0, gy, 0, H);
+    gg.addColorStop(0, '#2a3c48'); gg.addColorStop(0.3, '#172731'); gg.addColorStop(1, '#070c11');
+    ctx.fillStyle = gg; ctx.fillRect(0, horizonY, W, H - Math.max(0, horizonY));
+  }
+  // sun
+  const sunAz = rad(252), sunEl = rad(13);
+  const sunX = player.x + Math.sin(sunAz) * 900, sunZ = player.z + Math.cos(sunAz) * 900, sunY = 1.65 + Math.tan(sunEl) * 900;
+  const sc = toCam(sunX, sunY, sunZ);
+  if (sc.z > NEAR) {
+    const sp = proj(sc);
+    const radP = Math.min(W, H) * 0.45;
+    const sg = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, radP);
+    sg.addColorStop(0, 'rgba(255,238,190,.95)'); sg.addColorStop(0.07, 'rgba(255,214,130,.8)'); sg.addColorStop(0.34, 'rgba(255,170,95,.24)'); sg.addColorStop(1, 'rgba(255,150,80,0)');
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sp.x, sp.y, radP, 0, TAU); ctx.fill();
+  }
+  // clouds
+  for (let i = 0; i < 10; i++) {
+    const az = rad(i * 37 + 14), elev = 0.16 + hash1(i * 3.1) * 0.42;
+    const dist = 520 + hash1(i * 5.7) * 320;
+    const wx = player.x + Math.sin(az) * dist, wz = player.z + Math.cos(az) * dist, wy = 1.65 + Math.tan(elev) * dist;
+    const cc = toCam(wx, wy, wz); if (cc.z < NEAR) continue;
+    const p = proj(cc); const s = FOCAL / cc.z * (34 + hash1(i * 9.3) * 42);
+    if (p.x < -s * 3 || p.x > W + s * 3 || p.y < -s * 2 || p.y > H + s * 2) continue;
+    ctx.fillStyle = 'rgba(232,244,255,' + (0.10 + hash1(i) * 0.10) + ')';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, s * 1.7, s * 0.48, 0, 0, TAU);
+    ctx.ellipse(p.x - s * 0.8, p.y + s * 0.12, s * 0.9, s * 0.36, 0, 0, TAU);
+    ctx.ellipse(p.x + s * 0.85, p.y + s * 0.14, s * 1.0, s * 0.34, 0, 0, TAU);
+    ctx.fill();
+  }
+  if (horizonY > -60 && horizonY < H + 80) {
+    drawSkyline(horizonY, 0.55, '#17304d', 0.85, 1);
+    drawSkyline(horizonY, 1.0, '#0a1a2d', 0.92, 2);
+  }
+}
+function drawCameraOverlayBG(){
+  // camera video is the background; add subtle AR frame tint
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(4,20,34,.30)'); g.addColorStop(0.25, 'rgba(4,20,34,0)'); g.addColorStop(0.8, 'rgba(4,16,28,0)'); g.addColorStop(1, 'rgba(3,12,22,.42)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+
+// ---------------- render : ground & roads ----------------
+function clipSeg2D(a, b){
+  if (a.z >= NEAR && b.z >= NEAR) return [a, b];
+  if (a.z < NEAR && b.z < NEAR) return null;
+  const t = (NEAR - a.z) / (b.z - a.z);
+  const m = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: NEAR };
+  return a.z < NEAR ? [m, b] : [a, m];
+}
+function drawWorldLine(x1, z1, x2, z2, y){
+  const a = toCam(x1, y || 0.02, z1), b = toCam(x2, y || 0.02, z2);
+  const c = clipSeg2D(a, b); if (!c) return;
+  const p1 = proj(c[0]), p2 = proj(c[1]);
+  ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y);
+}
+function drawGroundGrid(alpha){
+  const step = 16;
+  const x0 = Math.floor((player.x - 112) / step) * step, x1 = player.x + 112;
+  const z0 = Math.floor((player.z - 40) / step) * step, z1 = player.z + 170;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(110,215,255,' + alpha + ')';
+  ctx.beginPath();
+  for (let gx = x0; gx <= x1; gx += step) drawWorldLine(gx, z0, gx, z1);
+  for (let gz = z0; gz <= z1; gz += step) drawWorldLine(x0, gz, x1, gz);
+  ctx.stroke();
+}
+function drawStripFill(strip, fill){
+  const { L, R } = strip, n = L.length;
+  ctx.fillStyle = fill;
+  for (let i = 0; i < n - 1; i++) {
+    const l1 = L[i], l2 = L[i + 1], r1 = R[i], r2 = R[i + 1];
+    const mx = (l1.x + l2.x) * 0.5, mz = (l1.z + l2.z) * 0.5;
+    if (hypot(mx - player.x, mz - player.z) > 355) continue;
+    const a = toCam(l1.x, 0, l1.z), b = toCam(l2.x, 0, l2.z), c2 = toCam(r2.x, 0, r2.z), d2 = toCam(r1.x, 0, r1.z);
+    if (a.z < NEAR && b.z < NEAR && c2.z < NEAR && d2.z < NEAR) continue;
+    const poly = clipNear([a, b, c2, d2]);
+    if (poly.length < 3) continue;
+    ctx.beginPath();
+    for (let j = 0; j < poly.length; j++) { const q = poly[j], k = FOCAL / q.z; const sx = CX + q.x * k, sy = CY - q.y * k; if (j === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); }
+    ctx.closePath(); ctx.fill();
+  }
+}
+function drawStripEdges(strip){
+  const { L, R } = strip, n = L.length;
+  ctx.beginPath();
+  for (let i = 0; i < n - 1; i++) {
+    for (const S of [L, R]) {
+      const p1 = S[i], p2 = S[i + 1];
+      if (hypot((p1.x + p2.x) * 0.5 - player.x, (p1.z + p2.z) * 0.5 - player.z) > 310) continue;
+      drawWorldLine(p1.x, p1.z, p2.x, p2.z, 0.02);
+    }
+  }
+  if (n > 1) { drawWorldLine(L[0].x, L[0].z, R[0].x, R[0].z, 0.02); drawWorldLine(L[n - 1].x, L[n - 1].z, R[n - 1].x, R[n - 1].z, 0.02); }
+  ctx.stroke();
+}
+function drawRoads(){
+  const camMode = state.mode === 'camera';
+  for (const rd of world.paths) drawStripFill(rd.strip, camMode ? 'rgba(120,190,230,0.06)' : 'rgba(120,180,215,0.13)');
+  ctx.strokeStyle = camMode ? 'rgba(140,220,255,0.20)' : 'rgba(140,210,245,0.26)'; ctx.lineWidth = 1; ctx.lineJoin = 'round';
+  for (const rd of world.paths) drawStripEdges(rd.strip);
+  for (const rd of world.roads) drawStripFill(rd.strip, camMode ? 'rgba(8,24,40,0.44)' : 'rgba(28,38,50,0.95)');
+  ctx.strokeStyle = camMode ? 'rgba(95,232,255,0.72)' : 'rgba(95,225,255,0.55)'; ctx.lineWidth = 1.25; ctx.lineJoin = 'round';
+  for (const rd of world.roads) drawStripEdges(rd.strip);
+  ctx.strokeStyle = camMode ? 'rgba(255,224,130,0.95)' : 'rgba(255,214,110,0.9)';
+  ctx.lineWidth = 1.7; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (const rd of world.roads) {
+    for (const d of rd.dashes) {
+      if (hypot(d.mx - player.x, d.mz - player.z) > 155) continue;
+      drawWorldLine(d.ax, d.az, d.bx, d.bz, 0.03);
+    }
+  }
+  ctx.stroke();
+}
+
+// ---------------- render : labels & helpers ----------------
+const FONT_STACK = '"Noto Sans CJK KR","Noto Sans KR","Malgun Gothic",system-ui,sans-serif';
+function drawPill(x, y, text, color, bg, fontPx, border){
+  ctx.font = '600 ' + fontPx + 'px ' + FONT_STACK;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(text).width;
+  const pw = tw + fontPx * 1.5, ph = fontPx + 8;
+  x = clamp(x, pw / 2 + 3, W - pw / 2 - 3); y = Math.max(ph / 2 + 3, y);
+  ctx.fillStyle = bg; rrPath(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2); ctx.fill();
+  if (border) { ctx.strokeStyle = border; ctx.lineWidth = 1; ctx.stroke(); }
+  ctx.fillStyle = color; ctx.fillText(text, x, y + 0.5);
+  return pw;
+}
+function rectsOverlap(a, b){ return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
+const TAG_SHIFTS = [0, -30, 30, -58, 58, -86, 86];
+function placeTagBox(x, y, w, h){
+  for (let up = 0; up < 3; up++) {
+    const by = y - h - up * (h + 4);
+    if (by < 4) break;
+    for (const dx of TAG_SHIFTS) {
+      const bx = clamp(x - w / 2 + dx, 2, W - w - 2);
+      if (Math.abs(bx + w / 2 - x) > w * 0.5 + dx * 0 + 90) continue;
+      const rect = { x: bx - 2, y: by - 2, w: w + 4, h: h + 4 };
+      let hit = false;
+      for (const r of HUD_RECTS) if (rectsOverlap(rect, r)) { hit = true; break; }
+      if (!hit) for (const r of labelRects) if (rectsOverlap(rect, r)) { hit = true; break; }
+      if (!hit) return { x: bx, y: by, rect };
+    }
+  }
+  return null;
+}
+function drawTag(x, y, l1, l2, color, highlight){
+  const f1 = 11.5, f2 = 9.5;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 ' + f1 + 'px ' + FONT_STACK; const w1 = ctx.measureText(l1).width;
+  ctx.font = '500 ' + f2 + 'px ' + FONT_STACK; const w2 = l2 ? ctx.measureText(l2).width : 0;
+  const w = Math.max(w1, w2) + 16, h = l2 ? 33 : 21;
+  const pos = placeTagBox(x, y, w, h);
+  if (!pos) return;
+  const bx = pos.x, by = pos.y;
+  labelRects.push(pos.rect);
+  ctx.fillStyle = highlight ? 'rgba(8,34,52,.93)' : 'rgba(6,18,30,.78)';
+  rrPath(ctx, bx, by, w, h, 7); ctx.fill();
+  ctx.strokeStyle = color; ctx.globalAlpha = highlight ? 0.95 : 0.45; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
+  const cx0 = bx + w / 2;
+  if (y - (by + h) < h + 8) {
+    ctx.fillStyle = color; ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.moveTo(cx0 - 4, by + h); ctx.lineTo(cx0, by + h + 5); ctx.lineTo(cx0 + 4, by + h); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '700 ' + f1 + 'px ' + FONT_STACK; ctx.fillText(l1, cx0, by + (l2 ? 11 : 10.5));
+  if (l2) { ctx.font = '500 ' + f2 + 'px ' + FONT_STACK; ctx.fillStyle = '#cfe9f5'; ctx.fillText(l2, cx0, by + 24); }
+}
+function drawBrackets(x, y, r, color, t){
+  const len = r * 0.36;
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineCap = 'square';
+  ctx.beginPath();
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const cx = x + sx * r, cy = y + sy * r;
+    ctx.moveTo(cx, cy - sy * len); ctx.lineTo(cx, cy); ctx.lineTo(cx - sx * len, cy);
+  }
+  ctx.stroke();
+  if (t !== undefined) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(t * 0.9);
+    ctx.strokeStyle = color; ctx.globalAlpha = 0.5; ctx.lineWidth = 1.5; ctx.setLineDash([r * 0.2, r * 0.35]);
+    ctx.beginPath(); ctx.arc(0, 0, r * 1.12, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.restore(); ctx.globalAlpha = 1;
+  }
+}
+function wrapText(text, maxChars){
+  const out = []; let line = '';
+  for (const ch of text) { if (ch === '\n') { out.push(line); line = ''; continue; } line += ch; if (line.length >= maxChars) { out.push(line); line = ''; } }
+  if (line) out.push(line);
+  return out.slice(0, 3);
+}
+function drawSpeech(x, y, text, hpx){
+  const lines = wrapText(text, 15);
+  const fs = 11, lh = 14, padX = 8, padY = 5;
+  ctx.font = '600 ' + fs + 'px ' + FONT_STACK;
+  let tw = 0; for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
+  const w = tw + padX * 2, h = lines.length * lh + padY * 2;
+  const bx = clamp(x - w / 2, 4, W - w - 4), by = Math.max(4, y - h);
+  ctx.fillStyle = 'rgba(236,248,255,.95)'; rrPath(ctx, bx, by, w, h, 9); ctx.fill();
+  ctx.strokeStyle = 'rgba(95,232,255,.6)'; ctx.lineWidth = 1; ctx.stroke();
+  const tx = clamp(x, bx + 8, bx + w - 8);
+  ctx.fillStyle = 'rgba(236,248,255,.95)'; ctx.beginPath(); ctx.moveTo(tx - 5, by + h - 1); ctx.lineTo(tx, by + h + 6); ctx.lineTo(tx + 5, by + h - 1); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#0b1a26'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((l, i) => ctx.fillText(l, bx + w / 2, by + padY + lh * i + lh / 2));
+}
+
+// ---------------- render : world objects ----------------
+function addHit(h){
+  if (h.sx < -h.r * 0.4 || h.sx > W + h.r * 0.4 || h.sy < -h.r * 0.4 || h.sy > H + h.r * 0.4) return;
+  hitTargets.push(h);
+}
+function drawCar(car){
+  const c0 = car._cam || toCam(car.x, 0, car.z);
+  if (c0.z < NEAR) return;
+  const p0 = proj(c0);
+  if (p0.x < -420 || p0.x > W + 420 || p0.y < -320 || p0.y > H + 420) return;
+  const dist = hypot(car.x - player.x, car.z - player.z);
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+  const lat = fx * CB.ch - fz * CB.sh;
+  const dep = fx * CB.sh + fz * CB.ch;
+  const side = Math.abs(lat) >= Math.abs(dep) * 0.72;
+  const hpx = FOCAL * car.spec.height * CAR_MAG / c0.z;
+  const wpx = FOCAL * car.spec.width * CAR_MAG / c0.z;
+  const shRx = FOCAL * car.spec.len * 0.5 * CAR_MAG / c0.z;
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(p0.x, p0.y, Math.min(shRx * 0.95, 520), Math.max(2, shRx * 0.22), 0, 0, TAU); ctx.fill();
+  let hx = p0.x, hy = p0.y - hpx * 0.5, hr = Math.max(wpx * 0.7, hpx * 0.7, 14);
+
+  if (side) {
+    const half = car.spec.len * 0.5;
+    const fr = toCam(car.x + fx * half, 0, car.z + fz * half);
+    const rr = toCam(car.x - fx * half, 0, car.z - fz * half);
+    if (fr.z > NEAR && rr.z > NEAR) {
+      const pf = proj(fr), pr = proj(rr);
+      const dx = pf.x - pr.x, dy = pf.y - pr.y;
+      const Lpx = Math.max(hypot(dx, dy), hpx * car.spec.len / car.spec.height * 0.35, 8);
+      const flip = dx < 0;
+      ctx.save();
+      ctx.translate(pr.x, pr.y);
+      if (flip) { ctx.rotate(Math.atan2(dy, -dx)); ctx.scale(-1, 1); }
+      else ctx.rotate(Math.atan2(dy, Math.abs(dx)));
+      ctx.drawImage(car.spriteSide, 0, -hpx, Lpx, hpx);
+      ctx.restore();
+      hx = (pf.x + pr.x) / 2; hy = (pf.y + pr.y) / 2 - hpx * 0.5; hr = Math.max(Lpx * 0.5, hpx * 0.75, 16);
+      if (c0.z < 130) {
+        const gx = (pf.x + pr.x) / 2, gy = (pf.y + pr.y) / 2 - hpx * 0.32;
+        const oncoming = dep < 0;
+        const gg = ctx.createRadialGradient(gx, gy, 0, gx, gy, hpx * (oncoming ? 1.1 : 0.75));
+        gg.addColorStop(0, oncoming ? 'rgba(255,240,170,.42)' : 'rgba(255,70,60,.3)'); gg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(gx, gy, hpx * (oncoming ? 1.1 : 0.75), 0, TAU); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+  } else {
+    const front = dep < 0;
+    const sw = Math.max(wpx * (1 + Math.abs(lat) * 0.25), 6), sh = Math.max(hpx, 5);
+    ctx.save(); ctx.translate(p0.x, p0.y); if (lat < 0) ctx.scale(-1, 1);
+    ctx.drawImage(car.spriteFront, -sw / 2, -sh, sw, sh);
+    ctx.restore();
+    if (c0.z < 140) {
+      const gy = p0.y - sh * 0.45;
+      const col = front ? '255,240,170' : '255,70,60';
+      const gg = ctx.createRadialGradient(p0.x, gy, 0, p0.x, gy, sw * 0.95);
+      gg.addColorStop(0, 'rgba(' + col + ',.4)'); gg.addColorStop(1, 'rgba(' + col + ',0)');
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(p0.x, gy, sw * 0.95, 0, TAU); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+    }
+    hx = p0.x; hy = p0.y - sh * 0.5; hr = Math.max(sw * 0.62, sh * 0.5, 16);
+  }
+  if (car.scanT > 0) {
+    drawBrackets(hx, hy, hr * 1.15, '#7ef9ff');
+    drawTag(hx, hy - hr * 1.15 - 12, car.spec.name + ' · ' + fmtM(dist), Math.round(car.speed * 3.6) + 'km/h · ' + (dep < 0 ? '다가오는 중' : side ? '도로 주행 중' : '멀어지는 중'), '#7ef9ff', true);
+  }
+  addHit({ sx: hx, sy: hy, r: Math.max(hr, 26), kind: 'car', obj: car, z: c0.z });
+}
+function drawNpc(npc){
+  const c = npc._cam || toCam(npc.x, 0, npc.z);
+  if (c.z < NEAR) return;
+  const p = proj(c);
+  if (p.x < -150 || p.x > W + 150 || p.y < -280 || p.y > H + 240) return;
+  const dist = hypot(npc.x - player.x, npc.z - player.z);
+  const hpx = FOCAL * 1.72 * NPC_MAG / c.z;
+  if (hpx < 5) return;
+  const k = hpx / 100;
+  ctx.fillStyle = 'rgba(0,0,0,.38)';
+  ctx.beginPath(); ctx.ellipse(p.x, p.y, 24 * k, 7.5 * k, 0, 0, TAU); ctx.fill();
+  const L = npc.look;
+  const walking = npc.waitT <= 0;
+  const sw = walking ? Math.sin(npc.phase) * 14 * k : 0;
+  const bob = walking ? Math.abs(Math.cos(npc.phase)) * 2.2 * k : 0;
+  const top = p.y - hpx + bob;
+  const headR = 11.5 * k;
+  const headY = top + headR + 1.5 * k;
+  const shoulderY = headY + headR + 2.5 * k;
+  const hipY = p.y - 42 * k + bob;
+  ctx.lineCap = 'round';
+  // legs
+  ctx.strokeStyle = L.pants; ctx.lineWidth = 7.5 * k;
+  ctx.beginPath(); ctx.moveTo(p.x - 5 * k, hipY); ctx.lineTo(p.x - 5 * k - sw, p.y - 2 * k); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(p.x + 5 * k, hipY); ctx.lineTo(p.x + 5 * k + sw, p.y - 2 * k); ctx.stroke();
+  ctx.fillStyle = '#15181d';
+  ctx.beginPath(); ctx.ellipse(p.x - 5 * k - sw, p.y - 1 * k, 5.4 * k, 2.5 * k, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(p.x + 5 * k + sw, p.y - 1 * k, 5.4 * k, 2.5 * k, 0, 0, TAU); ctx.fill();
+  // back arm
+  ctx.strokeStyle = shade(L.shirt, -0.22); ctx.lineWidth = 5 * k;
+  ctx.beginPath(); ctx.moveTo(p.x + 10 * k, shoulderY + 4 * k); ctx.lineTo(p.x + 16 * k, shoulderY + 16 * k - sw * 0.7); ctx.lineTo(p.x + 15 * k, shoulderY + 28 * k - sw * 0.7); ctx.stroke();
+  // torso
+  const tg = ctx.createLinearGradient(p.x - 10 * k, 0, p.x + 10 * k, 0);
+  tg.addColorStop(0, shade(L.shirt, 0.22)); tg.addColorStop(1, shade(L.shirt, -0.25));
+  ctx.fillStyle = tg; rrPath(ctx, p.x - 10.5 * k, shoulderY, 21 * k, hipY - shoulderY + 2.5 * k, 6 * k); ctx.fill();
+  // front arm
+  ctx.strokeStyle = L.shirt; ctx.lineWidth = 5.4 * k;
+  ctx.beginPath(); ctx.moveTo(p.x - 10 * k, shoulderY + 4 * k); ctx.lineTo(p.x - 16 * k, shoulderY + 16 * k + sw * 0.7); ctx.lineTo(p.x - 15 * k, shoulderY + 28 * k + sw * 0.7); ctx.stroke();
+  ctx.fillStyle = L.skin;
+  ctx.beginPath(); ctx.arc(p.x - 15 * k, shoulderY + 30 * k + sw * 0.7, 2.8 * k, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x + 15 * k, shoulderY + 30 * k - sw * 0.7, 2.8 * k, 0, TAU); ctx.fill();
+  // head
+  ctx.fillStyle = L.skin; ctx.beginPath(); ctx.arc(p.x, headY, headR, 0, TAU); ctx.fill();
+  ctx.fillStyle = L.hair; ctx.beginPath(); ctx.arc(p.x, headY - 1 * k, headR * 1.02, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fill();
+  if (L.hat) {
+    ctx.fillStyle = L.hatColor; ctx.beginPath(); ctx.arc(p.x, headY - 1.5 * k, headR * 1.05, Math.PI, TAU); ctx.closePath(); ctx.fill();
+    ctx.fillRect(p.x - headR * 1.25, headY - 2.5 * k, headR * 2.5, 2.6 * k);
+  }
+  if (hpx > 26) {
+    ctx.fillStyle = '#182026';
+    ctx.beginPath(); ctx.arc(p.x - 4 * k, headY + 1 * k, 1.25 * k, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x + 4 * k, headY + 1 * k, 1.25 * k, 0, TAU); ctx.fill();
+  }
+  if (npc.mission && npc.mission.state === 'offer') {
+    const pulse = 0.5 + 0.5 * Math.sin(nowSec * 3 + npc.phase);
+    ctx.strokeStyle = 'rgba(255,198,92,' + (0.25 + pulse * 0.4) + ')'; ctx.lineWidth = Math.max(1.5, 2 * k);
+    ctx.beginPath(); ctx.ellipse(p.x, p.y, 28 * k, 9 * k, 0, 0, TAU); ctx.stroke();
+  }
+  const fontS = Math.max(10, Math.min(14, hpx * 0.17));
+  const tagY = headY - headR - 12 - (L.hat ? headR * 0.3 : 0);
+  const isOffer = npc.mission && npc.mission.state === 'offer';
+  const tagTxt = npc.name + (npc.mission ? (npc.mission.state === 'offer' ? ' · 미션' : npc.mission.state === 'done' ? ' · 완료' : ' · 진행 중') : '');
+  if (dist < 32 || isOffer || npc.scanT > 0) drawPill(p.x, tagY, tagTxt, isOffer ? '#ffd166' : '#bfe9ff', 'rgba(5,16,27,.74)', fontS, 'rgba(120,225,255,.3)');
+  const showBubble = npc.bubbleT > 0 || (dist < 15 && npc.line && dialogNpc !== npc);
+  if (showBubble) drawSpeech(p.x, tagY - 12, npc.bubble || npc.line, hpx);
+  addHit({ sx: p.x, sy: p.y - hpx * 0.5, r: Math.max(hpx * 0.5, 24), kind: 'npc', obj: npc, z: c.z });
+}
+function drawAvata(c, r, t, aggro, ph){
+  c.save(); c.rotate(Math.sin(t * 1.4 + ph) * 0.07 + (aggro ? Math.sin(t * 9) * 0.06 : 0));
+  for (const s of [-1, 1]) {
+    const dx = s * r * 0.62, dy = r * 0.06;
+    c.lineWidth = Math.max(1.5, r * 0.15); c.strokeStyle = '#2f3a46';
+    c.beginPath(); c.ellipse(dx, dy, r * 0.55, r * 0.34, 0, 0, TAU); c.stroke();
+    c.fillStyle = 'rgba(8,14,20,.8)'; c.beginPath(); c.ellipse(dx, dy, r * 0.5, r * 0.29, 0, 0, TAU); c.fill();
+    const spin = 0.5 + 0.5 * Math.sin(t * 42 + ph + s);
+    c.strokeStyle = 'rgba(170,225,255,' + (0.25 + spin * 0.4) + ')'; c.lineWidth = Math.max(1, r * 0.09);
+    c.beginPath(); c.ellipse(dx, dy, r * 0.44 * (0.55 + spin * 0.35), r * 0.24 * (0.55 + spin * 0.35), 0, 0, TAU); c.stroke();
+    c.beginPath(); c.moveTo(dx - r * 0.4, dy); c.lineTo(dx + r * 0.4, dy); c.stroke();
+    c.strokeStyle = 'rgba(95,232,255,.5)'; c.lineWidth = Math.max(1, r * 0.05);
+    c.beginPath(); c.moveTo(dx - r * 0.5, dy - r * 0.3); c.lineTo(dx - r * 0.76, dy - r * 0.54); c.moveTo(dx + r * 0.5, dy - r * 0.3); c.lineTo(dx + r * 0.76, dy - r * 0.54); c.stroke();
+  }
+  const bg = c.createLinearGradient(0, -r * 0.35, 0, r * 0.4);
+  bg.addColorStop(0, '#b3bec9'); bg.addColorStop(0.5, '#6b788c'); bg.addColorStop(1, '#333e4e');
+  c.fillStyle = bg; rrPath(c, -r * 0.34, -r * 0.3, r * 0.68, r * 0.56, r * 0.14); c.fill();
+  c.fillStyle = '#1f2833'; rrPath(c, -r * 0.22, -r * 0.44, r * 0.44, r * 0.18, r * 0.05); c.fill();
+  c.fillStyle = '#0a0f15'; c.beginPath(); c.arc(0, r * 0.12, r * 0.16, 0, TAU); c.fill();
+  c.fillStyle = aggro ? '#ff7a6b' : '#6fe6ff'; c.beginPath(); c.arc(0, r * 0.12, r * 0.075, 0, TAU); c.fill();
+  const blink = 0.55 + 0.45 * Math.sin(t * 6 + ph);
+  c.strokeStyle = aggro ? 'rgba(255,90,70,' + blink + ')' : 'rgba(120,255,150,' + blink + ')';
+  c.lineWidth = Math.max(1.2, r * 0.06); c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-r * 0.2, -r * 0.3); c.lineTo(r * 0.2, -r * 0.3); c.stroke();
+  c.restore();
+  if (aggro) {
+    c.strokeStyle = 'rgba(255,130,100,.75)'; c.lineWidth = Math.max(1, r * 0.07);
+    for (let i = 1; i <= 2; i++) { c.beginPath(); c.arc(0, 0, r * (1.2 + i * 0.32) + Math.sin(t * 12 + i) * r * 0.08, -0.7, 0.7); c.stroke(); }
+  }
+}
+function drawRecon(c, r, t, aggro, ph){
+  c.save(); c.rotate(Math.sin(t * 0.9 + ph) * 0.05);
+  const ax = r * 0.78, ay = r * 0.42;
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    c.strokeStyle = '#3d4957'; c.lineWidth = Math.max(1.5, r * 0.09);
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(sx * ax, sy * ay * 0.75); c.stroke();
+    const spin = 0.5 + 0.5 * Math.sin(t * 38 + ph + sx + sy * 2);
+    c.fillStyle = 'rgba(10,16,22,.72)'; c.beginPath(); c.ellipse(sx * ax, sy * ay * 0.75, r * 0.34, r * 0.16, 0, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(170,225,255,' + (0.3 + spin * 0.45) + ')'; c.lineWidth = Math.max(1, r * 0.08);
+    c.beginPath(); c.ellipse(sx * ax, sy * ay * 0.75, r * 0.32 * (0.6 + spin * 0.3), r * 0.14, 0, 0, TAU); c.stroke();
+  }
+  const bg = c.createLinearGradient(0, -r * 0.3, 0, r * 0.32);
+  bg.addColorStop(0, '#e6edf4'); bg.addColorStop(0.6, '#9aa9ba'); bg.addColorStop(1, '#4a5868');
+  c.fillStyle = bg; rrPath(c, -r * 0.36, -r * 0.26, r * 0.72, r * 0.46, r * 0.16); c.fill();
+  c.fillStyle = '#1d2733'; rrPath(c, -r * 0.2, -r * 0.4, r * 0.4, r * 0.16, r * 0.06); c.fill();
+  c.fillStyle = '#18212b'; c.beginPath(); c.arc(0, r * 0.3, r * 0.2, 0, TAU); c.fill();
+  c.fillStyle = aggro ? '#ff7a6b' : '#7ef9ff'; c.beginPath(); c.arc(0, r * 0.31, r * 0.085, 0, TAU); c.fill();
+  const on = Math.sin(t * 5 + ph) > 0;
+  c.fillStyle = on ? '#ff5b4d' : '#5a1f1a'; c.beginPath(); c.arc(-r * 0.24, -r * 0.15, r * 0.06, 0, TAU); c.fill();
+  c.fillStyle = on ? '#5bff8a' : '#1d4a2a'; c.beginPath(); c.arc(r * 0.24, -r * 0.15, r * 0.06, 0, TAU); c.fill();
+  c.restore();
+}
+function drawDrone(d){
+  const c = d._cam || toCam(d.x, d.y, d.z);
+  if (c.z < NEAR) return;
+  const p = proj(c);
+  if (p.x < -160 || p.x > W + 160 || p.y < -160 || p.y > H + 160) return;
+  const dist = hypot(d.x - player.x, d.z - player.z);
+  const r = Math.max(FOCAL * d.size * DRONE_MAG / c.z, d.type === 'avata' ? 21 : 18);
+  const aggro = d.aggroT > 0, scanned = d.scannedT > 0 || scanFxT > 0;
+  ctx.save(); ctx.translate(p.x, p.y);
+  const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
+  gr.addColorStop(0, aggro ? 'rgba(255,100,80,.34)' : 'rgba(80,220,255,.30)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, TAU); ctx.fill();
+  if (d.type === 'avata') drawAvata(ctx, r, nowSec, aggro, d.altPhase); else drawRecon(ctx, r, nowSec, aggro, d.altPhase);
+  ctx.restore();
+  if (scanned) drawBrackets(p.x, p.y, r * 1.75, aggro ? '#ff9c8a' : '#7ef9ff', nowSec);
+  const db = Math.max(30, Math.round((d.type === 'avata' ? 98 : 84) - 20 * Math.log10(Math.max(dist, 1))));
+  const l1 = (d.type === 'avata' ? '아투' : '정찰 드론') + ' · ' + d.name;
+  const l2 = '고도 ' + Math.round(d.y) + 'm · ' + fmtM(dist) + ' · ' + db + 'dB';
+  if ((aggro || d.scannedT > 0) && dist < 95) drawTag(p.x, p.y - r * 1.5 - 14, l1, l2, aggro ? '#ff9c8a' : '#7ef9ff', true);
+  else if (dist < 150) drawTag(p.x, p.y - r * 1.5 - 14, l1 + ' · ' + db + 'dB', null, '#c9eeff', false);
+  addHit({ sx: p.x, sy: p.y, r: Math.max(r * 1.55, 32), kind: 'drone', obj: d, z: c.z });
+}
+function drawRing(g){
+  const bob = Math.sin(nowSec * 1.5 + g.phase) * 1.1;
+  const c = toCam(g.x, g.y + bob, g.z);
+  if (c.z < NEAR) return;
+  const p = proj(c);
+  if (p.x < -280 || p.x > W + 280 || p.y < -280 || p.y > H + 280) return;
+  const dist = hypot(g.x - player.x, g.z - player.z);
+  const rpx = clamp(FOCAL * g.r / c.z, 20, 250);
+  ctx.save(); ctx.translate(p.x, p.y);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = g.color; ctx.globalAlpha = 0.25; ctx.lineWidth = Math.max(3, rpx * 0.34);
+  ctx.beginPath(); ctx.arc(0, 0, rpx, 0, TAU); ctx.stroke();
+  ctx.globalAlpha = 1; ctx.lineWidth = Math.max(1.5, rpx * 0.1); ctx.strokeStyle = g.color;
+  ctx.beginPath(); ctx.arc(0, 0, rpx, 0, TAU); ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.save(); ctx.rotate(nowSec * 0.9 + g.phase);
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = Math.max(1, rpx * 0.035);
+  ctx.setLineDash([rpx * 0.22, rpx * 0.2]);
+  ctx.beginPath(); ctx.arc(0, 0, rpx * 0.76, 0, TAU); ctx.stroke();
+  ctx.setLineDash([]); ctx.restore();
+  ctx.strokeStyle = g.color; ctx.lineWidth = Math.max(1, rpx * 0.05);
+  for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * rpx * 0.86, Math.sin(a) * rpx * 0.86); ctx.lineTo(Math.cos(a) * rpx * 1.1, Math.sin(a) * rpx * 1.1); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,.88)';
+  ctx.font = '800 ' + Math.max(9, Math.min(13, rpx * 0.26)) + 'px ' + FONT_STACK;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('G' + String(g.n).padStart(2, '0'), 0, 0);
+  ctx.restore();
+  if ((g.scanT > 0 || scanFxT > 0) && dist < 48) drawTag(p.x, p.y - rpx - 22, 'GATE ' + String(g.n).padStart(2, '0'), '고도 ' + Math.round(g.y) + 'm · ' + fmtM(dist) + ' · 터치해서 락온', g.color, true);
+  addHit({ sx: p.x, sy: p.y, r: Math.max(rpx * 1.2, 30), kind: 'ring', obj: g, z: c.z });
+}
+function drawCrate(k){
+  const c = k._cam || toCam(k.x, 0, k.z);
+  if (c.z < NEAR) return;
+  const p = proj(c);
+  if (p.x < -180 || p.x > W + 180 || p.y < -240 || p.y > H + 180) return;
+  const dist = hypot(k.x - player.x, k.z - player.z);
+  const s = Math.max(FOCAL * 1.15 * 1.5 / c.z, 26);
+  const bob = Math.sin(nowSec * 2.1 + k.phase) * s * 0.05;
+  ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.beginPath(); ctx.ellipse(p.x, p.y, s * 0.5, s * 0.15, 0, 0, TAU); ctx.fill();
+  const beamH = s * 3.4;
+  const bm = ctx.createLinearGradient(0, p.y, 0, p.y - beamH);
+  bm.addColorStop(0, 'rgba(255,198,92,.32)'); bm.addColorStop(1, 'rgba(255,198,92,0)');
+  ctx.fillStyle = bm; ctx.beginPath(); ctx.moveTo(p.x - s * 0.28, p.y); ctx.lineTo(p.x - s * 0.09, p.y - beamH); ctx.lineTo(p.x + s * 0.09, p.y - beamH); ctx.lineTo(p.x + s * 0.28, p.y); ctx.closePath(); ctx.fill();
+  const w = s * 0.5, h = s * 0.36, t = s * 0.2;
+  const cy = p.y - s * 0.72 + bob;
+  ctx.save(); ctx.translate(p.x, cy);
+  ctx.fillStyle = '#ffe08a';
+  ctx.beginPath(); ctx.moveTo(0, -h - t); ctx.lineTo(w, -h); ctx.lineTo(0, -h + t); ctx.lineTo(-w, -h); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f0a136';
+  ctx.beginPath(); ctx.moveTo(-w, -h); ctx.lineTo(0, -h + t); ctx.lineTo(0, t); ctx.lineTo(-w, 0); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#b36f1c';
+  ctx.beginPath(); ctx.moveTo(0, -h + t); ctx.lineTo(w, -h); ctx.lineTo(w, 0); ctx.lineTo(0, t); ctx.closePath(); ctx.fill();
+  const hi = k.highlightT > 0 || scanFxT > 0;
+  ctx.strokeStyle = hi ? '#ffffff' : 'rgba(255,244,190,.85)'; ctx.lineWidth = Math.max(1.2, s * 0.035); ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -h - t); ctx.lineTo(w, -h); ctx.lineTo(w, 0); ctx.lineTo(0, t); ctx.lineTo(-w, 0); ctx.lineTo(-w, -h); ctx.closePath(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-w, -h); ctx.lineTo(0, -h + t); ctx.lineTo(w, -h); ctx.moveTo(0, -h + t); ctx.lineTo(0, t); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,238,150,' + (0.6 + 0.35 * Math.sin(nowSec * 4 + k.phase)) + ')';
+  ctx.font = '900 ' + Math.round(s * 0.24) + 'px ' + FONT_STACK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('보급', 0, -h * 0.42);
+  ctx.restore();
+  if (dist < 34 || (hi && dist < 42)) drawTag(p.x, cy - h - t - 16, 'AR 보급 상자', fmtM(dist) + ' · 터치해서 열기', '#ffc65c', hi);
+  addHit({ sx: p.x, sy: cy, r: Math.max(s * 0.75, 32), kind: 'crate', obj: k, z: c.z });
+}
+function drawRoadLabel(l){
+  const c = toCam(l.x, l.y, l.z);
+  if (c.z < NEAR || c.z > 320) return;
+  const p = proj(c);
+  if (p.x < -160 || p.x > W + 160 || p.y < -60 || p.y > H + 60) return;
+  ctx.font = '600 11px ' + FONT_STACK;
+  const tw = ctx.measureText(l.name).width + 16, th = 19;
+  const pos = placeTagBox(p.x, p.y, tw, th);
+  if (!pos) return;
+  labelRects.push(pos.rect);
+  const gp = projectWorld(l.x, 0, l.z);
+  if (gp) {
+    ctx.strokeStyle = 'rgba(120,225,255,.45)'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(pos.x + tw / 2, pos.y + th); ctx.lineTo(gp.x, gp.y); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.fillStyle = 'rgba(6,22,36,.82)'; rrPath(ctx, pos.x, pos.y, tw, th, th / 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,225,255,.5)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = '#cfefff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(l.name, pos.x + tw / 2, pos.y + th / 2 + 0.5);
+}
+
+// ---------------- render : fx ----------------
+function drawGroundCircle(cxw, czw, r, y, segments){
+  ctx.beginPath();
+  let prev = null;
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * TAU;
+    const wx = cxw + Math.cos(a) * r, wz = czw + Math.sin(a) * r;
+    const cp = toCam(wx, y, wz);
+    const cur = cp.z >= NEAR ? proj(cp) : null;
+    if (cur && prev) { ctx.moveTo(prev.x, prev.y); ctx.lineTo(cur.x, cur.y); }
+    prev = cur;
+  }
+  ctx.stroke();
+}
+function drawWaves(){
+  for (const w of waves) {
+    const k = clamp(w.t / w.dur, 0, 1);
+    for (let ri = 0; ri < 3; ri++) {
+      const kk = clamp(k - ri * 0.1, 0, 1); if (kk <= 0) continue;
+      const rr2 = w.maxR * (1 - Math.pow(1 - kk, 2.2));
+      const aa = Math.max(0, 1 - kk) * (ri === 0 ? 0.95 : 0.42);
+      ctx.strokeStyle = 'rgba(182,255,60,' + aa + ')';
+      ctx.lineWidth = Math.max(1.5, 6 * (1 - kk));
+      drawGroundCircle(w.x, w.z, rr2, 0.35 + ri * 2.4, 56);
+    }
+  }
+}
+function drawBursts(){
+  ctx.save();
+  for (const b of bursts) {
+    const a = 1 - b.t / b.dur;
+    ctx.globalAlpha = Math.max(0, a); ctx.fillStyle = b.color;
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r * (0.4 + a * 0.9), 0, TAU); ctx.fill();
+  }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function drawFloaters(){
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters) {
+    const a = 1 - f.t / f.dur;
+    ctx.globalAlpha = Math.max(0, a);
+    ctx.font = '800 ' + (f.size || 14) + 'px ' + FONT_STACK;
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,10,18,.8)'; ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = f.color || '#b6ff3c'; ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawScanFx(){
+  if (radarSweep > 0) {
+    const k = 1 - radarSweep / 1.3;
+    const y = ((k * 1.25) % 1) * H;
+    const g = ctx.createLinearGradient(0, y - 46, 0, y + 2);
+    g.addColorStop(0, 'rgba(95,232,255,0)'); g.addColorStop(1, 'rgba(95,232,255,.26)');
+    ctx.fillStyle = g; ctx.fillRect(0, y - 46, W, 48);
+    ctx.fillStyle = 'rgba(170,246,255,.9)'; ctx.fillRect(0, y, W, 1.5);
+  }
+  if (scanFxT > 0) {
+    ctx.strokeStyle = 'rgba(95,232,255,.5)'; ctx.lineWidth = 2;
+    const m = 14, l = 26;
+    ctx.beginPath();
+    ctx.moveTo(m, m + l); ctx.lineTo(m, m); ctx.lineTo(m + l, m);
+    ctx.moveTo(W - m - l, m); ctx.lineTo(W - m, m); ctx.lineTo(W - m, m + l);
+    ctx.moveTo(m, H - m - l); ctx.lineTo(m, H - m); ctx.lineTo(m + l, H - m);
+    ctx.moveTo(W - m - l, H - m); ctx.lineTo(W - m, H - m); ctx.lineTo(W - m, H - m - l);
+    ctx.stroke();
+  }
+}
+function drawReticle(){
+  const x = CX, y = CY;
+  ctx.strokeStyle = 'rgba(170,240,255,.55)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.arc(x, y, 7, 0, TAU); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 16, y); ctx.lineTo(x - 9, y); ctx.moveTo(x + 9, y); ctx.lineTo(x + 16, y);
+  ctx.moveTo(x, y - 16); ctx.lineTo(x, y - 9); ctx.moveTo(x, y + 9); ctx.lineTo(x, y + 16);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(170,240,255,.8)'; ctx.beginPath(); ctx.arc(x, y, 1.6, 0, TAU); ctx.fill();
+  if (state.mode === 'camera') {
+    ctx.font = '700 10px ' + FONT_STACK; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,120,110,.95)'; ctx.beginPath(); ctx.arc(22, 22, 4, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(230,250,255,.9)'; ctx.fillText('CAM AR', 32, 23);
+  }
+}
+
+// ---------------- render : radar & compass ----------------
+function drawRadar(){
+  const S = radarCanvas.clientWidth || 138;
+  const c = radarCtx;
+  const px = radarCanvas.width / S;
+  c.setTransform(px, 0, 0, px, 0, 0);
+  c.clearRect(0, 0, S, S);
+  const cx = S / 2, cy = S / 2, R = S / 2 - 1.5;
+  const range = 130, k = R / range;
+  const h = rad(cam.heading), sh = Math.sin(h), chh = Math.cos(h);
+  const map = (wx, wz) => { const dx = wx - player.x, dz = wz - player.z; const rt = dx * chh - dz * sh, fw = dx * sh + dz * chh; return [cx + rt * k, cy - fw * k]; };
+  c.save();
+  c.beginPath(); c.arc(cx, cy, R, 0, TAU); c.clip();
+  const g = c.createRadialGradient(cx, cy, 0, cx, cy, R);
+  g.addColorStop(0, 'rgba(10,34,54,.94)'); g.addColorStop(1, 'rgba(4,13,22,.96)');
+  c.fillStyle = g; c.fillRect(0, 0, S, S);
+  c.strokeStyle = 'rgba(90,180,220,.22)'; c.lineWidth = 1;
+  for (const f of [0.33, 0.66]) { c.beginPath(); c.arc(cx, cy, R * f, 0, TAU); c.stroke(); }
+  c.beginPath(); c.moveTo(cx, 0); c.lineTo(cx, S); c.moveTo(0, cy); c.lineTo(S, cy); c.stroke();
+  const strokePoly = (pts, wpx, style) => {
+    c.strokeStyle = style; c.lineWidth = wpx; c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath();
+    for (let i = 0; i < pts.length; i++) { const p = map(pts[i].x, pts[i].z); if (i === 0) c.moveTo(p[0], p[1]); else c.lineTo(p[0], p[1]); }
+    c.stroke();
+  };
+  for (const rd of world.paths) strokePoly(rd.pts, Math.max(1, rd.width * k * 0.55), 'rgba(120,180,215,.28)');
+  for (const rd of world.roads) strokePoly(rd.pts, Math.max(1.2, rd.width * k), 'rgba(95,215,255,.46)');
+  const half = Math.atan((W / 2) / FOCAL);
+  const fg = c.createLinearGradient(0, cy, 0, 0);
+  fg.addColorStop(0, 'rgba(110,240,255,.36)'); fg.addColorStop(1, 'rgba(110,240,255,0)');
+  c.fillStyle = fg; c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, R, -Math.PI / 2 - half, -Math.PI / 2 + half); c.closePath(); c.fill();
+  if (radarSweep > 0) {
+    const kk = 1 - radarSweep / 1.3;
+    const a = -Math.PI / 2 + kk * TAU;
+    const grd = c.createLinearGradient(cx, cy, cx + Math.cos(a) * R, cy + Math.sin(a) * R);
+    grd.addColorStop(0, 'rgba(120,245,255,0)'); grd.addColorStop(1, 'rgba(150,248,255,.9)');
+    c.strokeStyle = grd; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke();
+  }
+  const plot = (wx, wz) => { const d = hypot(wx - player.x, wz - player.z); if (d > range * 1.02) return null; return map(wx, wz); };
+  for (const kk of crates) { if (!kk.active) continue; const p = plot(kk.x, kk.z); if (p) { c.fillStyle = '#ff5bd0'; c.fillRect(p[0] - 2.6, p[1] - 2.6, 5.2, 5.2); } }
+  for (const rg of rings) { if (!rg.active) continue; const p = plot(rg.x, rg.z); if (p) { c.strokeStyle = rg.color; c.lineWidth = 1.6; c.beginPath(); c.arc(p[0], p[1], 3.2, 0, TAU); c.stroke(); } }
+  for (const cr of cars) { const p = plot(cr.x, cr.z); if (p) { c.fillStyle = 'rgba(255,190,90,.95)'; c.beginPath(); c.arc(p[0], p[1], 2.1, 0, TAU); c.fill(); } }
+  for (const n of npcs) { const p = plot(n.x, n.z); if (p) { c.fillStyle = n.mission && n.mission.state === 'offer' ? '#ffd166' : '#7ef0ff'; c.beginPath(); c.arc(p[0], p[1], 2.3, 0, TAU); c.fill(); } }
+  for (const d of drones) {
+    const p = plot(d.x, d.z); if (!p) continue;
+    c.fillStyle = d.aggroT > 0 ? '#ff8a75' : '#b6ff3c';
+    c.beginPath(); c.moveTo(p[0], p[1] - 4); c.lineTo(p[0] + 3.4, p[1] + 2.6); c.lineTo(p[0] - 3.4, p[1] + 2.6); c.closePath(); c.fill();
+  }
+  c.fillStyle = '#f2ffff';
+  c.beginPath(); c.moveTo(cx, cy - 7); c.lineTo(cx + 5, cy + 5); c.lineTo(cx, cy + 2.5); c.lineTo(cx - 5, cy + 5); c.closePath(); c.fill();
+  const nx = clamp(cx - sh * R * 0.87, 8, S - 8), ny = clamp(cy - chh * R * 0.87, 8, S - 8);
+  c.fillStyle = 'rgba(255,120,110,.95)'; c.font = '800 10px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('N', nx, ny);
+  c.restore();
+  c.strokeStyle = 'rgba(120,232,255,.55)'; c.lineWidth = 1.5; c.beginPath(); c.arc(cx, cy, R, 0, TAU); c.stroke();
+}
+function drawCompass(){
+  const c = compassCtx;
+  const cw = compassCanvas.clientWidth || 330, chh = 28;
+  const s = compassCanvas.width / cw;
+  c.setTransform(s, 0, 0, s, 0, 0);
+  c.clearRect(0, 0, cw, chh);
+  const h = cam.heading;
+  const ppd = cw / 120;
+  c.save(); c.beginPath(); c.rect(0, 0, cw, chh); c.clip();
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const start = Math.floor((h - 62) / 5) * 5;
+  for (let d = start; d <= h + 62; d += 5) {
+    const x = cw / 2 + (d - h) * ppd;
+    const dd = ((d % 360) + 360) % 360;
+    if (d % 45 === 0) {
+      c.strokeStyle = 'rgba(160,235,255,.85)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(x, chh - 11); c.lineTo(x, chh - 3); c.stroke();
+      c.fillStyle = dd === 0 ? '#ff8a78' : (dd % 90 === 0 ? '#e8fbff' : '#9ec8da');
+      c.font = (dd % 90 === 0 ? '800' : '600') + ' 10px sans-serif';
+      c.fillText(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(dd / 45) % 8], x, 9);
+    } else if (d % 15 === 0) {
+      c.strokeStyle = 'rgba(140,215,240,.55)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, chh - 8); c.lineTo(x, chh - 3); c.stroke();
+    } else {
+      c.strokeStyle = 'rgba(140,215,240,.3)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, chh - 6); c.lineTo(x, chh - 3); c.stroke();
+    }
+  }
+  c.restore();
+  c.fillStyle = '#ffd166'; c.beginPath(); c.moveTo(cw / 2 - 4, 0); c.lineTo(cw / 2 + 4, 0); c.lineTo(cw / 2, 5); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(255,209,102,.8)'; c.lineWidth = 1; c.beginPath(); c.moveTo(cw / 2, 5); c.lineTo(cw / 2, chh - 1); c.stroke();
+}
+
+// ---------------- render main ----------------
+function computeHudRects(){
+  HUD_RECTS = [];
+  const add = (el, pad) => { if (!el) return; const r = el.getBoundingClientRect(); if (r.width > 4 && r.height > 0) HUD_RECTS.push({ x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 }); };
+  add($('uiTop'), 3); add($('radarWrap'), 3); add($('uiRight'), 3); add($('joyBase'), 3); add($('dialog'), 3);
+}
+function render(){
+  setCamBasis();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  computeHudRects(); labelRects = [];
+  ctx.save();
+  if (shakeT > 0) { const s = shakeT * 9; ctx.translate(rand(-s, s), rand(-s, s)); }
+  if (state.mode === 'sim') drawSimBackground(); else drawCameraOverlayBG();
+  drawGroundGrid(state.mode === 'sim' ? 0.12 : 0.07);
+  drawRoads();
+  const items = [];
+  for (const c of cars) items.push(c);
+  for (const n of npcs) items.push(n);
+  for (const d of drones) items.push(d);
+  for (const r of rings) if (r.active) items.push(r);
+  for (const k of crates) if (k.active) items.push(k);
+  for (const l of roadLabels) items.push(l);
+  for (const it of items) {
+    const y = it.kind === 'drone' ? it.y : it.kind === 'ring' ? it.y : it.kind === 'label' ? it.y : 0;
+    const c = toCam(it.x, y, it.z);
+    it._cz = c.z; it._cam = c;
+  }
+  items.sort((a, b) => b._cz - a._cz);
+  hitTargets.length = 0;
+  for (const it of items) {
+    if (it._cz < NEAR || it._cz > 430) continue;
+    if (it.kind === 'car') drawCar(it);
+    else if (it.kind === 'npc') drawNpc(it);
+    else if (it.kind === 'drone') drawDrone(it);
+    else if (it.kind === 'ring') drawRing(it);
+    else if (it.kind === 'crate') drawCrate(it);
+    else if (it.kind === 'label') drawRoadLabel(it);
+  }
+  drawWaves();
+  drawBursts();
+  drawFloaters();
+  drawScanFx();
+  drawReticle();
+  ctx.restore();
+  drawRadar();
+  drawCompass();
+}
+
+// ---------------- audio (WebAudio synth) ----------------
+let actx = null;
+function sfx(kind){
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const t0 = actx.currentTime;
+    const note = (freq, start, dur, type, gain) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t0 + start);
+      g.gain.setValueAtTime(0.0001, t0 + start);
+      g.gain.exponentialRampToValueAtTime(gain || 0.08, t0 + start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + start + dur);
+      o.connect(g); g.connect(actx.destination);
+      o.start(t0 + start); o.stop(t0 + start + dur + 0.03);
+    };
+    if (kind === 'scan') { note(880, 0, 0.1, 'sine', 0.06); note(1320, 0.08, 0.12, 'sine', 0.05); note(1760, 0.17, 0.16, 'sine', 0.04); }
+    else if (kind === 'car') { note(520, 0, 0.08, 'triangle', 0.04); note(760, 0.06, 0.1, 'triangle', 0.035); }
+    else if (kind === 'ring') { note(660, 0, 0.09, 'triangle', 0.06); note(880, 0.07, 0.09, 'triangle', 0.06); note(1320, 0.14, 0.2, 'triangle', 0.05); }
+    else if (kind === 'crate') { note(440, 0, 0.1, 'square', 0.03); note(660, 0.08, 0.12, 'square', 0.03); note(990, 0.18, 0.2, 'triangle', 0.05); }
+    else if (kind === 'pulse') {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(160, t0); o.frequency.exponentialRampToValueAtTime(38, t0 + 0.7);
+      g.gain.setValueAtTime(0.1, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.75);
+      o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + 0.8);
+    }
+    else if (kind === 'level') { note(523, 0, 0.12, 'triangle', 0.06); note(659, 0.1, 0.12, 'triangle', 0.06); note(784, 0.2, 0.12, 'triangle', 0.06); note(1046, 0.3, 0.25, 'triangle', 0.06); }
+    else if (kind === 'npc') { note(600, 0, 0.07, 'sine', 0.045); note(900, 0.06, 0.09, 'sine', 0.045); }
+    else if (kind === 'error') { note(180, 0, 0.12, 'square', 0.04); }
+  } catch (e) {}
+}
+
+// ---------------- toasts / floaters / bursts ----------------
+function toast(text, type){
+  const box = $('toasts'); if (!box) return;
+  while (box.children.length >= 4) box.removeChild(box.firstChild);
+  const d = document.createElement('div');
+  d.className = 'toast' + (type === 'ok' ? ' ok' : type === 'warn' ? ' warn' : '');
+  d.textContent = text;
+  box.appendChild(d);
+  setTimeout(() => { d.classList.add('out'); setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 320); }, 2900);
+}
+function floater(x, y, text, color, size){
+  floaters.push({ x: clamp(x, 40, W - 40), y: clamp(y, 172, H - 140), text, color: color || '#b6ff3c', size: size || 14, t: 0, dur: 1.4 });
+}
+function burst(x, y, color, n){
+  for (let i = 0; i < (n || 14); i++) {
+    const a = rand(0, TAU), sp = rand(60, 260);
+    bursts.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, r: rand(2, 4.5), color, t: 0, dur: rand(0.45, 0.9) });
+  }
+}
+
+// ---------------- progress / codex ----------------
+function codexCount(){ return Object.keys(state.collected).filter(k => CODEX[k]).length; }
+function addCodex(id){
+  if (!CODEX[id]) return false;
+  const isNew = !state.collected[id];
+  if (isNew) state.collected[id] = { count: 1, first: Date.now() };
+  else state.collected[id].count = (state.collected[id].count || 1) + 1;
+  save(); updateStatsHUD();
+  if (isNew) toast('도감 등록: ' + CODEX[id].name + ' (' + codexCount() + '/' + CODEX_TOTAL + ')', 'ok');
+  return isNew;
+}
+function addXP(n, label, opts){
+  if (!n) return;
+  state.score += n; state.xp += n;
+  let leveled = false;
+  while (true) { const need = xpNeed(); if (state.xp < need) break; state.xp -= need; state.level++; leveled = true; }
+  save(); updateStatsHUD();
+  if (opts && opts.x !== undefined && opts.y !== undefined) floater(opts.x, opts.y, '+' + n + ' XP' + (label ? ' · ' + label : ''), opts.color || '#b6ff3c', opts.size || 14);
+  if (leveled) { toast('레벨 업! Lv.' + state.level + ' — 드론 파일럿 등급 상승', 'ok'); sfx('level'); }
+}
+function updateStatsHUD(){
+  const sl = $('stLevel'); if (!sl) return;
+  sl.textContent = 'Lv.' + state.level;
+  $('stScore').textContent = state.score.toLocaleString();
+  $('xpFill').style.width = clamp(state.xp / xpNeed() * 100, 0, 100) + '%';
+  const cc = codexCount();
+  $('stDex').textContent = cc + '/' + CODEX_TOTAL;
+  $('codexCount').textContent = cc + '/' + CODEX_TOTAL;
+}
+function updateStatusNow(){
+  const gps = $('chipGps'); if (!gps) return;
+  if (state.mode === 'sim') gps.textContent = 'GPS(시뮬) ' + player.lat.toFixed(4) + ', ' + player.lon.toFixed(4);
+  else if (player.gpsFixed) gps.textContent = 'GPS ±' + Math.round(player.acc || 0) + 'm · ' + player.lat.toFixed(5) + ', ' + player.lon.toFixed(5);
+  else gps.textContent = 'GPS 수신 대기 중…';
+  gps.className = 'chip' + (state.mode === 'camera' && !player.gpsFixed ? ' warn' : '');
+  $('chipHeading').textContent = '방위 ' + String(Math.round(cam.heading) % 360).padStart(3, '0') + '° ' + cardinal(cam.heading);
+  const hm = $('chipMap');
+  if (world.source === 'overpass') hm.textContent = '지도: OSM 실도로 ' + world.wayCount + '개';
+  else if (world.fetching) hm.textContent = '지도: OSM 확인 중… (가상 도로)';
+  else hm.textContent = '지도: 가상 도로망 (폴백)';
+  hm.className = 'chip' + (world.source === 'overpass' ? ' ok' : '');
+  const rl = $('radarLabel'); if (rl) rl.textContent = '미니 레이더 · 130m · ' + Math.round(fpsAvg) + 'fps';
+}
+function updateHUD(){
+  updateStatsHUD(); updateStatusNow();
+  const bs = $('btnScan'), bp = $('btnPulse');
+  if (scanCd > 0) { bs.classList.add('cooling'); $('scanCd').textContent = scanCd.toFixed(1) + 's'; } else bs.classList.remove('cooling');
+  if (pulseCd > 0) { bp.classList.add('cooling'); $('pulseCd').textContent = pulseCd.toFixed(1) + 's'; } else bp.classList.remove('cooling');
+  const mc = $('missionCard');
+  if (activeMission && activeMission.mission) {
+    mc.classList.add('on');
+    $('mcTitle').textContent = '미션 · ' + activeMission.name + ': ' + activeMission.mission.title;
+    $('mcDesc').textContent = activeMission.mission.desc;
+  } else mc.classList.remove('on');
+}
+
+// ---------------- interactions ----------------
+function scanCar(car){
+  const dist = hypot(car.x - player.x, car.z - player.z);
+  car.scanT = 4;
+  const id = 'car_' + car.type;
+  const isNew = addCodex(id);
+  const p = car._cam && car._cam.z > NEAR ? proj(car._cam) : null;
+  const x = p ? p.x : CX, y = p ? p.y - 30 : CY;
+  addXP(isNew ? 30 : 8, car.spec.name + ' 스캔', { x, y, color: '#ffd166' });
+  burst(x, y, '#ffd166', 10);
+  toast(car.spec.name + ' 스캔 완료 · ' + fmtM(dist) + ' · ' + Math.round(car.speed * 3.6) + 'km/h' + (isNew ? ' · 도감 신규 등록!' : ''), isNew ? 'ok' : 'info');
+  state.stats.cars++; save();
+  sfx('car');
+}
+function scanDrone(d, silent){
+  const dist = hypot(d.x - player.x, d.z - player.z);
+  d.scannedT = 10;
+  const isNew = addCodex(d.codexId);
+  const db = Math.max(30, Math.round((d.type === 'avata' ? 98 : 84) - 20 * Math.log10(Math.max(dist, 1))));
+  const nm = d.type === 'avata' ? '아투' : '정찰 드론';
+  if (!silent) {
+    const p = d._cam && d._cam.z > NEAR ? proj(d._cam) : null;
+    const x = p ? p.x : CX, y = p ? p.y - 20 : CY;
+    addXP(isNew ? 90 : 25, nm + ' 스캔', { x, y, color: '#7ef9ff' });
+    burst(x, y, '#7ef9ff', 14);
+    toast(nm + ' ' + d.name + ' 스캔 완료 · 고도 ' + Math.round(d.y) + 'm · ' + fmtM(dist) + ' · ' + db + 'dB' + (isNew ? ' · 신규 도감!' : ''), isNew ? 'ok' : 'info');
+    sfx('scan');
+  } else {
+    addXP(isNew ? 90 : 10, '', null);
+  }
+  if (activeMission && activeMission.mission.type === 'scan_drone' && activeMission.mission.state === 'active') completeMission();
+  return { isNew, db, dist };
+}
+function useRadarScan(){
+  if (scanCd > 0) { toast('레이더 스캔 재충전 중… ' + scanCd.toFixed(1) + 's', 'warn'); sfx('error'); return; }
+  scanCd = 4; radarSweep = 1.3; scanFxT = 4; state.stats.scans++;
+  let n = 0, fresh = 0;
+  for (const d of drones) {
+    const dist = hypot(d.x - player.x, d.z - player.z);
+    if (dist > 230) continue;
+    n++;
+    const res = scanDrone(d, true);
+    if (res.isNew) fresh++;
+  }
+  for (const g of rings) if (g.active) g.scanT = 8;
+  for (const k of crates) if (k.active) k.highlightT = 8;
+  if (n > 0) { toast('드론 레이더 스캔 — 상공 드론 ' + n + '대 포착' + (fresh ? ' · 신규 ' + fresh + '대!' : '') + ' · 게이트·보급 상자 하이라이트', 'ok'); shakeT = 0.25; }
+  else toast('스캔 완료 — 반경 230m 안에 드론이 없어. 다른 방향을 둘러봐!', 'info');
+  sfx('scan'); save(); updateHUD();
+}
+function usePulse(){
+  if (pulseCd > 0) { toast('어그로 펄스 재충전 중… ' + pulseCd.toFixed(1) + 's', 'warn'); sfx('error'); return; }
+  pulseCd = 8; state.stats.pulses++;
+  waves.push({ x: player.x, z: player.z, t: 0, dur: 1.9, maxR: 95 });
+  shakeT = 0.45;
+  let hit = 0;
+  for (const d of drones) {
+    const dist = hypot(d.x - player.x, d.z - player.z);
+    if (dist > 200) continue;
+    d.aggroT = 7; hit++;
+    const p = d._cam && d._cam.z > NEAR ? proj(d._cam) : null;
+    if (p && dist < 75) floater(p.x, p.y - 48, '어그로!', '#ff8a75', 13);
+  }
+  for (const n of npcs) {
+    const dist = hypot(n.x - player.x, n.z - player.z);
+    if (dist < 70) { n.bubble = pick(['으악, 98dB! 귀 아파!', '누가 펄스 쐈어?!', '아투 소리인 줄 알았네…', '98dB는 좀 세지!']); n.bubbleT = 3.2; }
+  }
+  addXP(15 * clamp(hit, 1, 3), '어그로 펄스', { x: CX, y: CY - 70, color: '#b6ff3c', size: 16 });
+  toast('98dB 어그로 펄스 발동! (1m 기준 최대 98dB · 1641Hz) — 드론 ' + hit + '대 반응', 'warn');
+  sfx('pulse'); save(); updateHUD();
+}
+function collectRing(g){
+  if (!g.active) return;
+  g.active = false; g.respawnT = 10; state.stats.rings++;
+  const isNew = addCodex('ring');
+  const p = g._cam && g._cam.z > NEAR ? proj(g._cam) : null;
+  const x = p ? p.x : CX, y = p ? p.y : CY;
+  const gain = isNew ? 60 : 35;
+  addXP(gain, '게이트 락온', { x, y, color: g.color, size: 16 });
+  burst(x, y, g.color, 20);
+  floater(x, y - 26, 'GATE ' + String(g.n).padStart(2, '0') + ' 통과 신호 락온!', g.color, 13);
+  toast('비행 게이트 ' + String(g.n).padStart(2, '0') + ' 락온! +' + gain + ' XP', 'ok');
+  sfx('ring'); save();
+}
+function openCrate(k){
+  if (!k.active) return;
+  k.active = false; k.respawnT = 14; state.stats.crates++;
+  const isNew = addCodex('crate');
+  const p = k._cam && k._cam.z > NEAR ? proj(k._cam) : null;
+  const x = p ? p.x : CX, y = p ? p.y - 20 : CY;
+  const item = pick(CRATE_LOOT);
+  const gain = isNew ? 70 : 40;
+  addXP(gain, '보급 상자', { x, y, color: '#ffc65c', size: 16 });
+  burst(x, y, '#ffc65c', 18);
+  floater(x, y - 26, item + ' 획득!', '#ffd166', 13);
+  toast('AR 보급 상자 오픈! ' + item + ' 획득 +' + gain + ' XP', 'ok');
+  if (activeMission && activeMission.mission.type === 'find_crate' && activeMission.mission.state === 'active') completeMission();
+  sfx('crate'); save();
+}
+
+// ---------------- NPC dialog / missions ----------------
+function updateDialog(){
+  const npc = dialogNpc; if (!npc) return;
+  $('dlgAvatar').textContent = npc.name[0];
+  $('dlgName').textContent = npc.name;
+  $('dlgLine').textContent = npc.bubble || npc.line;
+  const mBox = $('dlgMission'), acc = $('dlgAccept');
+  if (npc.mission) {
+    mBox.classList.remove('hidden');
+    $('dlgMTitle').textContent = (npc.mission.state === 'done' ? '완료된 미션 · ' : npc.mission.state === 'active' ? '진행 중인 미션 · ' : '미션 · ') + npc.mission.title;
+    $('dlgMDesc').textContent = npc.mission.desc;
+    $('dlgMReward').textContent = '보상 +' + npc.mission.reward + ' XP';
+    acc.style.display = '';
+    if (npc.mission.state === 'offer') { acc.textContent = activeMission ? '다른 미션 진행 중' : '미션 수락'; acc.disabled = !!activeMission; }
+    else if (npc.mission.state === 'active') { acc.textContent = '진행 중…'; acc.disabled = true; }
+    else { acc.textContent = '완료됨'; acc.disabled = true; }
+  } else {
+    mBox.classList.add('hidden');
+    acc.style.display = 'none';
+  }
+}
+function openDialog(npc){
+  if (dialogNpc === npc) { closeDialog(); return; }
+  dialogNpc = npc; state.stats.chats++;
+  const isNew = addCodex('npc');
+  if (isNew) addXP(15, 'NPC 첫 대화', null);
+  npc.scanT = 3;
+  updateDialog();
+  $('dialog').classList.remove('hidden');
+  document.body.classList.add('has-dialog');
+  syncDialogLayout();
+  sfx('npc');
+}
+function syncDialogLayout(){
+  requestAnimationFrame(() => {
+    const d = $('dialog');
+    if (!d || d.classList.contains('hidden')) { document.documentElement.style.removeProperty('--toast-b'); return; }
+    document.documentElement.style.setProperty('--toast-b', Math.round((d.offsetHeight || 0) + 40) + 'px');
+  });
+}
+function closeDialog(){ dialogNpc = null; const d = $('dialog'); if (d) d.classList.add('hidden'); document.body.classList.remove('has-dialog'); }
+function acceptMission(){
+  const npc = dialogNpc; if (!npc || !npc.mission) return;
+  if (activeMission && activeMission !== npc) { toast('이미 진행 중인 미션이 있어: ' + activeMission.mission.title, 'warn'); return; }
+  if (npc.mission.state !== 'offer') return;
+  npc.mission.state = 'active'; activeMission = npc;
+  toast('미션 시작: ' + npc.name + ' — ' + npc.mission.title, 'ok');
+  npc.bubble = npc.mission.type === 'scan_drone' ? '좋아! 하늘을 올려다보거나 레이더 스캔을 눌러줘!' : '도로 옆을 잘 찾아봐. 반짝이는 상자가 있을 거야.';
+  npc.bubbleT = 4;
+  updateDialog(); syncDialogLayout(); updateHUD(); sfx('npc'); save();
+}
+function completeMission(){
+  if (!activeMission) return;
+  const npc = activeMission; const m = npc.mission;
+  m.state = 'done'; activeMission = null;
+  addXP(m.reward, '미션 완료', { x: CX, y: CY - 90, color: '#ffc65c', size: 17 });
+  npc.bubble = '고마워! 진짜 도움됐어.'; npc.bubbleT = 5;
+  toast('미션 완료! ' + npc.name + ' — ' + m.title + ' · +' + m.reward + ' XP', 'ok');
+  sfx('level'); save();
+  if (dialogNpc === npc) { updateDialog(); syncDialogLayout(); }
+  updateHUD();
+}
+function handleTap(x, y){
+  if (!state.started) return;
+  if (!$('dialog').classList.contains('hidden')) { closeDialog(); return; }
+  let best = null;
+  for (const h of hitTargets) {
+    const dx = x - h.sx, dy = y - h.sy;
+    if (dx * dx + dy * dy <= h.r * h.r) { if (!best || h.z < best.z) best = h; }
+  }
+  if (!best) { floater(x, y, '스캔할 대상 없음', '#8fb4c7', 11); return; }
+  if (best.kind === 'car') scanCar(best.obj);
+  else if (best.kind === 'npc') openDialog(best.obj);
+  else if (best.kind === 'drone') scanDrone(best.obj, false);
+  else if (best.kind === 'ring') collectRing(best.obj);
+  else if (best.kind === 'crate') openCrate(best.obj);
+}
+
+// ---------------- codex modal ----------------
+function openCodex(){ renderCodex(); $('codexModal').classList.remove('hidden'); }
+function closeCodex(){ $('codexModal').classList.add('hidden'); }
+function renderCodex(){
+  const grid = $('codexGrid'); grid.innerHTML = '';
+  for (const id in CODEX) {
+    const def = CODEX[id], have = state.collected[id];
+    const div = document.createElement('div'); div.className = 'cdx' + (have ? '' : ' locked');
+    const ic = document.createElement('div'); ic.className = 'ic'; ic.textContent = def.char;
+    const tx = document.createElement('div'); tx.style.minWidth = '0';
+    const em = document.createElement('em'); em.textContent = def.tag;
+    const b = document.createElement('b'); b.textContent = def.name;
+    const sm = document.createElement('small'); sm.textContent = have ? def.desc : '아직 발견하지 못했다. 스캔하거나 터치해서 등록하자.';
+    tx.appendChild(em); tx.appendChild(b); tx.appendChild(sm);
+    div.appendChild(ic); div.appendChild(tx);
+    if (have) { const c = document.createElement('span'); c.className = 'cnt'; c.textContent = '×' + (have.count || 1); div.appendChild(c); }
+    grid.appendChild(div);
+  }
+  $('codexCount').textContent = codexCount() + '/' + CODEX_TOTAL;
+}
+function resetProgress(){
+  if (!window.confirm('수집 도감과 점수 기록을 초기화할까? (이 기기 저장 데이터만 삭제)')) return;
+  state.score = 0; state.xp = 0; state.level = 1; state.collected = {};
+  Object.assign(state.stats, { scans: 0, pulses: 0, rings: 0, crates: 0, chats: 0, cars: 0 });
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  save(); updateStatsHUD(); renderCodex(); toast('기록을 초기화했어', 'info');
+}
+
+// ---------------- input : drag & tap on scene ----------------
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => {
+  if (!state.started) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+  drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, t0: performance.now(), moved: false };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const dx = e.clientX - drag.lx, dy = e.clientY - drag.ly;
+  drag.lx = e.clientX; drag.ly = e.clientY;
+  if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 9) drag.moved = true;
+  if (drag.moved) {
+    const kx = 0.24, ky = 0.2;
+    if (state.mode === 'sim') { cam.heading = norm360(cam.heading - dx * kx); cam.pitch = clamp(cam.pitch + dy * ky, -35, 80); }
+    else { cam.headingOff = normDeg(cam.headingOff - dx * kx); cam.pitchOff = clamp(cam.pitchOff + dy * ky, -45, 70); }
+  }
+});
+function endDrag(e){
+  if (!drag || drag.id !== e.pointerId) return;
+  const d = drag; drag = null;
+  if (!d.moved && performance.now() - d.t0 < 600 && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 10) handleTap(e.clientX, e.clientY);
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', () => { drag = null; });
+
+// ---------------- input : virtual joystick ----------------
+const joyBase = $('joyBase'), joyKnob = $('joyKnob');
+let joyDrag = null, joyCenter = { x: 0, y: 0 };
+joyBase.addEventListener('pointerdown', (e) => {
+  if (state.mode !== 'sim') return;
+  e.preventDefault(); e.stopPropagation();
+  const r = joyBase.getBoundingClientRect(); joyCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  joyDrag = e.pointerId;
+  try { joyBase.setPointerCapture(e.pointerId); } catch (err) {}
+  joyMove(e);
+});
+function joyMove(e){
+  if (joyDrag !== e.pointerId) return;
+  e.preventDefault(); e.stopPropagation();
+  let dx = e.clientX - joyCenter.x, dy = e.clientY - joyCenter.y;
+  const maxR = joyBase.clientWidth * 0.33; const d = Math.hypot(dx, dy);
+  if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
+  joyKnob.style.transform = 'translate(calc(-50% + ' + dx.toFixed(1) + 'px), calc(-50% + ' + dy.toFixed(1) + 'px))';
+  joy.x = dx / maxR; joy.y = dy / maxR;
+}
+function joyEnd(e){
+  if (joyDrag !== e.pointerId) return;
+  joyDrag = null; joy.x = 0; joy.y = 0;
+  joyKnob.style.transform = 'translate(-50%,-50%)';
+}
+joyBase.addEventListener('pointermove', joyMove);
+joyBase.addEventListener('pointerup', joyEnd);
+joyBase.addEventListener('pointercancel', joyEnd);
+joyBase.addEventListener('lostpointercapture', joyEnd);
+
+window.addEventListener('keydown', (e) => {
+  if (state.mode !== 'sim') return;
+  const k = e.key.toLowerCase();
+  if (k === 'w' || k === 'arrowup') keys.up = true;
+  else if (k === 's' || k === 'arrowdown') keys.down = true;
+  else if (k === 'a' || k === 'arrowleft') keys.left = true;
+  else if (k === 'd' || k === 'arrowright') keys.right = true;
+  else if (k === 'q') keys.rotL = true; else if (k === 'e') keys.rotR = true;
+  else if (k === 'r') keys.pitchUp = true; else if (k === 'f') keys.pitchDn = true;
+});
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'w' || k === 'arrowup') keys.up = false;
+  else if (k === 's' || k === 'arrowdown') keys.down = false;
+  else if (k === 'a' || k === 'arrowleft') keys.left = false;
+  else if (k === 'd' || k === 'arrowright') keys.right = false;
+  else if (k === 'q') keys.rotL = false; else if (k === 'e') keys.rotR = false;
+  else if (k === 'r') keys.pitchUp = false; else if (k === 'f') keys.pitchDn = false;
+});
+
+// ---------------- buttons ----------------
+$('btnScan').addEventListener('click', (e) => { e.stopPropagation(); useRadarScan(); });
+$('btnPulse').addEventListener('click', (e) => { e.stopPropagation(); usePulse(); });
+$('btnCodex').addEventListener('click', (e) => { e.stopPropagation(); openCodex(); });
+$('statDex').addEventListener('click', openCodex);
+$('codexClose').addEventListener('click', closeCodex);
+$('codexModal').addEventListener('click', (e) => { if (e.target === $('codexModal')) closeCodex(); });
+$('btnReset').addEventListener('click', resetProgress);
+$('dlgClose').addEventListener('click', closeDialog);
+$('dlgAccept').addEventListener('click', acceptMission);
+
+// ---------------- camera AR mode ----------------
+let camStream = null;
+function stopCameraStream(){
+  if (camStream) { camStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} }); camStream = null; }
+  videoEl.srcObject = null; videoEl.classList.remove('live');
+}
+function applyModeUI(){
+  document.body.dataset.mode = state.mode;
+  $('mbtnCam').classList.toggle('active', state.mode === 'camera');
+  $('mbtnSim').classList.toggle('active', state.mode === 'sim');
+  const hint = $('simHint');
+  if (state.mode === 'camera') hint.innerHTML = '폰을 돌려 주변을 비춰봐 · 터치: 스캔/대화<br>좌우 드래그: 방위 보정 · 상하 드래그: 고도 보정';
+  else hint.innerHTML = '드래그: 시야 회전 · 조이스틱/WASD: 이동<br>대상 터치: 스캔 · 미니 레이더는 좌측 상단';
+  updateHUD();
+}
+async function startCameraMode(opts = {}){
+  if (!state.started) { state.started = true; $('startOverlay').classList.add('hidden'); }
+  closeDialog();
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    try { await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  }
+  let ok = false;
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('getUserMedia not supported');
+    camStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    videoEl.srcObject = camStream;
+    try { await videoEl.play(); } catch (e) {}
+    ok = true;
+  } catch (err) {
+    console.warn('[AR] camera unavailable:', err && err.message ? err.message : err);
+    ok = false;
+  }
+  if (ok) {
+    state.mode = 'camera';
+    videoEl.classList.add('live');
+    cam.headingOff = 0; cam.pitchOff = 0; sensorPitch = 8; sensorHeading = cam.heading;
+    addOrientationListeners();
+    startGeolocation();
+    if (!opts.silent) toast('카메라 AR 모드 — 폰을 들고 주변을 비춰봐! 고개를 돌리면 그 방향의 AR이 보여', 'ok');
+  } else {
+    stopCameraStream();
+    state.mode = 'sim';
+    if (!opts.silent) {
+      const secure = (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+      toast('카메라를 열 수 없어 시뮬레이션 모드로 전환했어' + (secure ? ' — 이 기기에 카메라가 없거나 권한이 거부됐어' : ' — HTTPS/localhost에서 카메라·센서를 쓸 수 있어'), 'warn');
+    }
+  }
+  applyModeUI();
+}
+function switchToSim(){
+  stopCameraStream();
+  cam.heading = norm360(cam.heading); cam.pitch = clamp(cam.pitch, -35, 80);
+  state.mode = 'sim';
+  applyModeUI();
+  toast('시뮬레이션 모드 — 드래그로 시야 회전, 조이스틱·WASD로 이동', 'info');
+}
+$('mbtnCam').addEventListener('click', () => { if (state.mode !== 'camera') startCameraMode(); });
+$('mbtnSim').addEventListener('click', () => { if (state.mode !== 'sim') switchToSim(); });
+$('btnStartCam').addEventListener('click', () => { state.started = true; $('startOverlay').classList.add('hidden'); startCameraMode(); });
+$('btnStartSim').addEventListener('click', () => {
+  state.started = true; $('startOverlay').classList.add('hidden');
+  state.mode = 'sim'; applyModeUI();
+  toast('환영해, 드론 파일럿! 도로 위 차와 NPC, 상공의 아투를 터치해서 스캔해 봐', 'ok');
+  sfx('scan');
+});
+
+// ---------------- device orientation (compass + pitch) ----------------
+let orientBound = false;
+function addOrientationListeners(){
+  if (orientBound) return; orientBound = true;
+  window.addEventListener('deviceorientationabsolute', onOrient, true);
+  window.addEventListener('deviceorientation', onOrient, true);
+}
+function onOrient(e){
+  if (state.mode !== 'camera') return;
+  let h = null, p = null;
+  if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+    h = e.webkitCompassHeading;
+    p = clamp((e.beta || 0) - 90, -70, 85);
+  } else if (e.alpha != null) {
+    const a = rad(e.alpha), b = rad(e.beta || 0), g = rad(e.gamma || 0);
+    // v = Rz(a) * Rx(b) * Ry(g) * (0,0,-1): rear-camera axis in earth frame (x east, y north, z up)
+    const x1 = -Math.sin(g), z1 = -Math.cos(g);
+    const y2 = -Math.sin(b) * z1, z2 = Math.cos(b) * z1;
+    const x3 = Math.cos(a) * x1 - Math.sin(a) * y2;
+    const y3 = Math.sin(a) * x1 + Math.cos(a) * y2;
+    h = norm360(Math.atan2(x3, y3) / DEG);
+    p = Math.asin(clamp(z2, -1, 1)) / DEG;
+  }
+  if (h != null && isFinite(h)) {
+    const d = normDeg(h - sensorHeading);
+    sensorHeading = norm360(sensorHeading + d * 0.35);
+  }
+  if (p != null && isFinite(p)) sensorPitch = lerp(sensorPitch, clamp(p, -60, 85), 0.35);
+}
+
+// ---------------- geolocation ----------------
+let geoWatch = null, geoInit = false;
+function startGeolocation(){
+  if (!navigator.geolocation) { toast('이 브라우저에서는 GPS를 쓸 수 없어', 'warn'); return; }
+  if (geoWatch != null) navigator.geolocation.clearWatch(geoWatch);
+  geoWatch = navigator.geolocation.watchPosition(onGeoPos, onGeoErr, { enableHighAccuracy: true, maximumAge: 1500, timeout: 15000 });
+}
+function onGeoPos(pos){
+  const c = pos.coords; const lat = c.latitude, lon = c.longitude;
+  player.acc = c.accuracy;
+  if (!geoInit) {
+    geoInit = true; player.gpsFixed = true;
+    origin.lat = lat; origin.lon = lon;
+    player.x = 0; player.z = 0; player.lat = lat; player.lon = lon;
+    rebuildProceduralAroundPlayer();
+    if (state.started) spawnEntities({ showcase: false });
+    world.fetching = false; world.loadedOnce = false;
+    requestWorldFetch('gps-first');
+    updateStatusNow();
+    return;
+  }
+  player.gpsFixed = true;
+  const loc = latLonToLocal(lat, lon);
+  player.x = loc.x; player.z = loc.z; player.lat = lat; player.lon = lon;
+  if (world.loadedOnce && !world.fetching && performance.now() - world.lastFetch > 8000) {
+    if (hypot(player.x - world.fetchX, player.z - world.fetchZ) > 190) requestWorldFetch('gps-move');
+  }
+  updateStatusNow();
+}
+function onGeoErr(err){
+  console.warn('[AR] geolocation error', err && err.code, err && err.message);
+  if (!player.gpsFixed && state.mode === 'camera') {
+    const g = $('chipGps'); if (g) { g.textContent = 'GPS 대기… (' + (err && err.code === 1 ? '권한 거부' : '신호 약함') + ')'; g.className = 'chip warn'; }
+  }
+}
+
+// ---------------- main loop & init ----------------
+let lastT = performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = clamp((now - lastT) / 1000, 0.001, 0.05);
+  lastT = now;
+  fpsAvg = fpsAvg * 0.94 + (1 / dt) * 0.06;
+  update(dt, now);
+  render();
+}
+function init(){
+  resize();
+  loadSave();
+  rebuildProceduralAroundPlayer();
+  cam.heading = 350; cam.pitch = 6;
+  spawnEntities({ showcase: true });
+  applyModeUI();
+  updateStatsHUD();
+  updateHUD();
+  requestAnimationFrame(loop);
+  setTimeout(resize, 250);
+  requestWorldFetch('initial');
+}
+
+// test / debug hook
+window.__AR = {
+  version: '1.0',
+  get state(){ return state; },
+  get world(){ return world; },
+  get player(){ return player; },
+  get cam(){ return cam; },
+  get cars(){ return cars; },
+  get npcs(){ return npcs; },
+  get drones(){ return drones; },
+  get rings(){ return rings; },
+  get crates(){ return crates; },
+  get hits(){ return hitTargets.map(h => ({ x: Math.round(h.sx), y: Math.round(h.sy), r: Math.round(h.r), kind: h.kind, z: Math.round(h.z), name: h.kind === 'npc' ? h.obj.name : undefined, tag: h.kind === 'npc' ? (h.obj.mission ? h.obj.mission.state : '') : undefined })); },
+  get labels(){ return roadLabels.map(l => { const c = toCam(l.x, l.y, l.z); if (c.z < NEAR) return { name: l.name, off: true }; const p = proj(c); return { name: l.name, x: Math.round(p.x), y: Math.round(p.y), z: Math.round(c.z) }; }); },
+  get screens(){
+    const f = (o) => { const c = o._cam || toCam(o.x, (o.kind === 'ring' || o.kind === 'drone') ? o.y : 0, o.z); if (c.z < NEAR) return null; const p = proj(c); return { x: Math.round(p.x), y: Math.round(p.y), z: Math.round(c.z) }; };
+    return { drones: drones.map(d => Object.assign({ name: d.name, type: d.type }, f(d))), rings: rings.map(r => Object.assign({ n: r.n, active: r.active }, f(r))), crates: crates.map((k, i) => Object.assign({ id: i }, f(k))), npcs: npcs.map(n => Object.assign({ name: n.name, offer: !!(n.mission && n.mission.state === 'offer') }, f(n))), cars: cars.map(c => f(c)) };
+  },
+  tap: handleTap,
+  scan: useRadarScan,
+  pulse: usePulse,
+  setView: (heading, pitch) => {
+    cam.heading = norm360(heading); cam.pitch = clamp(pitch, -35, 80);
+    if (state.mode === 'camera') { cam.headingOff = normDeg(heading - sensorHeading); cam.pitchOff = clamp(pitch - sensorPitch, -45, 70); }
+  },
+  openCodex, closeCodex,
+  openDialog: (npc) => { if (npc) openDialog(npc); },
+  _parseOverpass: (j) => { const r = parseOverpass(j); return { roads: r.roads.map(x => ({ name: x.name, width: x.width, len: Math.round(x.length), pts: x.pts.length })), paths: r.paths.map(x => ({ name: x.name, len: Math.round(x.length) })) }; },
+};
+
+init();
+})();
+</script>
+</body>
+</html>
